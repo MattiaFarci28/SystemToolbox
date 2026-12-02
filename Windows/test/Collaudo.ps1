@@ -568,6 +568,9 @@ Check 'il resto va in Altro' $g.altro.Byte 200
 $o2 = ConvertTo-Occupazione -Misura $misura -Piano $piano -Totale 2000 -Usati 900
 $somma = 0; foreach ($x in $o2.Gruppi) { $somma += $x.Byte }
 Check 'file contati due volte: si corregge Windows' ('{0}|{1}' -f $somma, @($o2.Gruppi | Where-Object { $_.Chiave -eq 'win' })[0].Byte) '900|260'
+$misura.Parziale = $true
+$op = ConvertTo-Occupazione -Misura $misura -Piano $piano -Totale 2000 -Usati 1200
+Check 'tempo scaduto: il resto non passa per illeggibile' @($op.Gruppi | Where-Object { $_.Chiave -eq 'altro' })[0].Voci[0].Nome 'Non misurato: tempo scaduto'
 $fj = Join-Path $env:TEMP ('tb_spazio_{0}' -f $PID)
 New-Item -ItemType Directory -Path $fj -Force | Out-Null
 $storicoPrima = $script:TB_STORICO
@@ -575,6 +578,16 @@ $script:TB_STORICO = Join-Path $fj 'storico.txt'
 Save-Occupazione $o
 $l = Import-Occupazione -File (Join-Path $fj 'spazio.json')
 Check 'la misura salvata si rilegge uguale' ('{0}|{1}|{2}' -f $l.Usati, @($l.Gruppi).Count, $l.Gruppi[0].Voci[0].Nome) '1200|5|Video'
+# Una misura a meta' non cancella quella completa; se non c'e' altro, vale.
+$script:OccGrandi = [pscustomobject]@{ Radice = 'C:\x'; Cartelle = @(); File = @(); Parziale = $true; Secondi = 60 }
+function Get-SysOccupazione { param([int]$SecondiMax) return $script:MisuraFinta }
+$script:MisuraFinta = $op; $script:DatiOccupazione = $null
+[void](Show-Occupazione *>&1)
+Check 'misura a meta'': resta quella completa' ('{0}|{1}' -f (Import-Occupazione -File (Join-Path $fj 'spazio.json')).Parziale, ($null -eq $script:DatiOccupazione)) 'False|True'
+Remove-Item -LiteralPath (Join-Path $fj 'spazio.json')
+[void](Show-Occupazione *>&1)
+Check 'misura a meta'' senza altre: si usa' ('{0}|{1}' -f (Import-Occupazione -File (Join-Path $fj 'spazio.json')).Parziale, $script:DatiOccupazione.Parziale) 'True|True'
+. (Join-Path $Radice 'lib\Disco.ps1')
 Set-Content -LiteralPath (Join-Path $fj 'spazio.json') -Value '{ rovinato'
 Check 'un file rovinato si ignora' ($null -eq (Import-Occupazione -File (Join-Path $fj 'spazio.json'))) $true
 Set-Content -LiteralPath $script:TB_STORICO -Value @('1|2|3', ('{0}|5000|4' -f [long]((Get-Date).ToUniversalTime().AddDays(-9.5) - [datetime]'1970-01-01').TotalSeconds))

@@ -817,7 +817,7 @@ function Show-Analisi {
         Add-Controllo 'Backup' $(if ($bk.CronologiaUltimo) { 'ultimo il ' + (Get-Date $bk.CronologiaUltimo -Format 'dd/MM/yyyy') } elseif ($bk.OneDrive) { 'documenti su OneDrive' } else { 'nessuno rilevato' }) (-not $avvisoBackup)
 
         Write-Host ''
-        Write-Dim 'Attendo la misura del disco (al massimo due minuti)...'
+        Write-Dim 'Attendo la misura del disco (al massimo un minuto)...'
         [void](Show-Occupazione)
 
         Show-SysEventError (Get-SysEventError -Giorni 7)
@@ -1041,13 +1041,20 @@ $script:DatiOccupazione = $null
 # Misura, mostra e conserva. Restituisce i dati, o $null se la misura
 # non e' riuscita: chi chiama prosegue senza.
 function Show-Occupazione {
+    param([int]$SecondiMax = 60)
     $occ = $null
-    try { $occ = Get-SysOccupazione } catch { Write-Log ('Misura del disco: ' + $_.Exception.Message) 'WARN' }
+    try { $occ = Get-SysOccupazione -SecondiMax $SecondiMax } catch { Write-Log ('Misura del disco: ' + $_.Exception.Message) 'WARN' }
     if (-not $occ) { Write-Warn 'Misura del disco non riuscita: il resto dell''analisi non ne risente.'; return $null }
     Show-SysOccupazione $occ
     Show-SysGrandi $script:OccGrandi
-    Save-Occupazione $occ
-    $script:DatiOccupazione = $occ
+    # Una misura a meta' non deve prendere il posto di una completa fatta
+    # in precedenza: quella, con la sua data, dice di piu'.
+    $prima = $null
+    if ($occ.Parziale -and $script:TB_STORICO) { $prima = Import-Occupazione -File (Join-Path (Split-Path -Parent $script:TB_STORICO) 'spazio.json') }
+    if (-not $prima -or $prima.Parziale) {
+        Save-Occupazione $occ
+        $script:DatiOccupazione = $occ
+    }
     return $occ
 }
 
@@ -1063,7 +1070,7 @@ function Show-SysOccupazione {
         Add-Report ('- {0}: {1} ({2:N0}%)' -f $script:GruppiSpazio[$g.Chiave].Nome, (Format-Bytes $g.Byte), $pct)
         foreach ($v in @($g.Voci | Select-Object -First 3)) { Write-Dim ('             {0,10}  {1}' -f (Format-Bytes $v.Byte), $v.Nome) }
     }
-    if ($D.Parziale) { Write-Dim 'Misura interrotta per tempo: i valori sono minimi.' }
+    if ($D.Parziale) { Write-Dim 'Disco lento: misura interrotta, i valori sono minimi. La scheda Spazio della finestra ha piu'' tempo.' }
 }
 
 # ============================================================
@@ -1314,7 +1321,7 @@ function Show-DiagnosiDisco {
     Write-Dim 'Calcolo dello spazio recuperabile...'
     Show-SysSpazioRecuperabile (Get-SysSpazioRecuperabile)
     Write-Host ''
-    Write-Dim 'Attendo la misura del disco (al massimo due minuti)...'
+    Write-Dim 'Attendo la misura del disco (al massimo un minuto)...'
     $occ = Show-Occupazione
     $pul = $null; $grossa = $null
     if ($occ) {

@@ -398,7 +398,8 @@ function ConvertTo-Occupazione {
     foreach ($g in $gruppi.Keys) { foreach ($v in $gruppi[$g].Values) { $noti += $v } }
     $resto = $Usati - $noti
     if ($resto -ge 0) {
-        & $somma 'altro' 'Spazio non leggibile' $resto 0
+        # Se il tempo e' scaduto il resto non e' illeggibile: non ci si e' arrivati.
+        & $somma 'altro' $(if ($Misura.Parziale) { 'Non misurato: tempo scaduto' } else { 'Spazio non leggibile' }) $resto 0
     } else {
         # In C:\Windows molti file compaiono in piu' cartelle ma occupano
         # spazio una volta sola: il di piu' si toglie da li'.
@@ -442,10 +443,12 @@ function Get-FileDiSistema {
 $script:OccLavoro = $null
 $script:OccPiano  = @()
 $script:OccGrandi = $null
+$script:OccSecondi = 60
 
 function Start-SysOccupazione {
-    param([int]$SecondiMax = 120)
+    param([int]$SecondiMax = 60)
     $script:OccLavoro = $null
+    $script:OccSecondi = $SecondiMax
     # Se la misura non parte (PowerShell con restrizioni), il resto
     # dell'analisi deve andare avanti lo stesso.
     try { Initialize-Disco } catch { Write-Log ('Misura del disco non disponibile: ' + $_.Exception.Message) 'WARN'; return }
@@ -456,7 +459,8 @@ function Start-SysOccupazione {
 
 # Restituisce $null se la misura non e' disponibile.
 function Get-SysOccupazione {
-    if (-not $script:OccLavoro) { Start-SysOccupazione }
+    param([int]$SecondiMax = 60)
+    if (-not $script:OccLavoro) { Start-SysOccupazione -SecondiMax $SecondiMax }
     if (-not $script:OccLavoro) { return $null }
     $m = $script:OccLavoro.Result
     $script:OccLavoro = $null
@@ -474,7 +478,7 @@ function Get-SysOccupazione {
 
     $o = ConvertTo-Occupazione -Misura $m -Piano $script:OccPiano -Pulibili @(Get-SpazioPulibile) -Riservati $riservati `
                                -Totale $d.TotalSize -Usati ($d.TotalSize - $d.TotalFreeSpace)
-    $script:OccGrandi = ConvertTo-Grandi -Misura $m -Radice $env:USERPROFILE -SecondiMax 120
+    $script:OccGrandi = ConvertTo-Grandi -Misura $m -Radice $env:USERPROFILE -SecondiMax $script:OccSecondi
     $o.Grandi = @($script:OccGrandi.File | ForEach-Object { [pscustomobject]@{ Percorso = $_.Percorso; Byte = $_.Byte; Modificato = $_.Modificato.ToString('s') } })
     return $o
 }

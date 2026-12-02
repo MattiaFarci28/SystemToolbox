@@ -437,7 +437,7 @@ function Get-PaginaAnalisi {
 function Get-PaginaSpazio {
     $s = $script:Sync
     if ($s.InCorso -and $s.Modo -eq 'spazio') {
-        return '<StackPanel>' + (Get-TestataXaml 'Misura dello spazio in corso' 'Legge la dimensione di ogni file del disco: di solito basta meno di un minuto.') +
+        return '<StackPanel>' + (Get-TestataXaml 'Misura dello spazio in corso' 'Legge la dimensione di ogni file del disco: di solito basta meno di un minuto, con un disco lento fino a quattro.') +
                '<ProgressBar Height="6" Margin="0,18,0,0" IsIndeterminate="True" Foreground="@ACCENTOT@" Background="@TRACCIA@" BorderThickness="0"/></StackPanel>'
     }
     $fermo = $(if ($s.InCorso) { 'IsEnabled="False"' } else { '' })
@@ -458,7 +458,7 @@ function Get-PaginaSpazio {
         $fa = (Get-Date) - [datetime]$o.Data
         if ($fa.TotalDays -ge 2) { $quando = 'Misurato {0} giorni fa.' -f [int]$fa.TotalDays } elseif ($fa.TotalHours -ge 1) { $quando = 'Misurato il {0:dd/MM} alle {0:HH:mm}.' -f [datetime]$o.Data }
     } catch { }
-    if ($o.Parziale) { $quando += ' Il tempo massimo e'' scaduto: i valori sono minimi.' }
+    if ($o.Parziale) { $quando += ' Il disco e'' lento e il tempo e'' scaduto: i valori sono minimi. "Misura di nuovo" ha piu'' tempo.' }
     $x = '<StackPanel>' + (Get-TestataXaml ('{0}: {1} dello spazio occupato' -f $script:GruppiSpazio[$max.Chiave].Nome, (Format-Parte ($max.Byte / $us))) $sotto (Get-PulsanteXaml 'Misura di nuovo' 'misura' 'E72C' $fermo)) +
          '<Border Margin="0,16,0,0">' + (Get-DiscoXaml -Dettaglio -SenzaCifre) + '</Border><TextBlock Style="{DynamicResource Min}" Margin="0,2,0,18" Text="' + (Get-TestoXaml $quando) + '"/>' +
          '<TextBlock Style="{DynamicResource H3}" Margin="0,0,0,8" Text="Cosa occupa spazio"/>'

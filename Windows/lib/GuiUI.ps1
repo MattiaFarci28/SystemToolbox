@@ -426,7 +426,8 @@ try {
     elseif ($modo -eq 'spazio') {
         Write-Title 'Che cosa occupa il disco'
         Write-Log '--- Misura dello spazio (GUI)' 'STEP'
-        $o = Show-Occupazione
+        # Qui l'ha chiesta la persona: si da' il tempo anche ai dischi lenti.
+        $o = Show-Occupazione -SecondiMax 240
         if ($o) { $sync.Coda.Enqueue(@{ Tipo = 'spazio'; Dati = $o }) }
     }
     elseif ($modo -eq 'diagnosi') {

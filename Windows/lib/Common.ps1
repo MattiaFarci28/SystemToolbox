@@ -135,6 +135,7 @@ function Import-Configurazione {
 #   tenere allineata.
 # ============================================================
 $script:TB_REPORT = ''
+$script:TB_SISTEMA = ''   # lo riempie Toolbox.ps1
 $script:TB_REPBUF = New-Object System.Collections.ArrayList
 
 function Add-Report {

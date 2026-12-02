@@ -33,7 +33,7 @@ Apri `Windows\Toolbox.bat` con doppio clic.
 | W10 | Dopo un'analisi premi **Esporta report** e salvalo | il file si apre e contiene l'analisi appena fatta | |
 | W11 | Accendi **Simulazione** con la selezione consigliata → **Simula**, poi **Mostra i file** | compaiono lo spazio di ogni voce e i file; nel cestino e nella cartella temporanea non manca niente | |
 | W12 | **Monitor risorse**: guarda Processore con **Dall'accensione**, poi **Adesso**, poi Memoria e Rete | si apre già con i dati; "Adesso" è simile a Gestione attività; **Torna alle operazioni** riporta dov'eri | |
-| W13 | Scheda **Spazio** → **Misura di nuovo** | in meno di due minuti mostra che cosa occupa il disco; premendo un file grande si apre la sua cartella | |
+| W13 | Scheda **Spazio** → **Misura di nuovo** | in meno di quattro minuti mostra che cosa occupa il disco; premendo un file grande si apre la sua cartella | |
 | W14 | Stacca l'alimentatore con il monitor aperto (solo portatili) | la batteria passa a "in uso" e dopo poco compare quanto dura | |
 | W15 | Stringi la finestra al minimo, poi trascina il divisorio | niente testi tagliati o fuori dal bordo | |
 

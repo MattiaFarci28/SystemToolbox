@@ -79,7 +79,8 @@ Non può mostrare:
 
 ### Cosa occupa il disco
 
-Si misura con l'analisi completa o dalla scheda Spazio, di solito in meno di un minuto. Ogni programma
+Si misura con l'analisi completa o dalla scheda Spazio, di solito in meno di un minuto.
+Con un disco lento l'analisi si ferma a un minuto e lo dice; dalla scheda Spazio ha fino a quattro minuti. Ogni programma
 è sommato ai suoi dati. I file "solo nel cloud" non contano. Il peso di Windows è approssimato:
 alcuni file compaiono in più cartelle ma occupano spazio una volta sola.
 
@@ -236,7 +237,7 @@ Copia `Toolbox.conf.esempio` in `Toolbox.conf`.
 powershell -ExecutionPolicy Bypass -File "test\Collaudo.ps1"
 ```
 
-211 controlli. Non toccano il sistema: usano cartelle e una chiave di registro di prova, poi rimosse.
+214 controlli. Non toccano il sistema: usano cartelle e una chiave di registro di prova, poi rimosse.
 Lo strumento è stato provato anche su un PC Windows reale.
 
 ## File
