@@ -716,10 +716,8 @@ function Get-SysMaintenance {
 function Get-SysSpazioRecuperabile {
     $voci = @()
 
-    $hiber = Join-Path $env:SystemDrive 'hiberfil.sys'
-    if (Test-Path -LiteralPath $hiber -ErrorAction SilentlyContinue) {
-        $dim = 0
-        try { $dim = [long](Get-Item -LiteralPath $hiber -Force -ErrorAction Stop).Length } catch { }
+    $dim = [long](Get-FileDiSistema)['hiberfil.sys']
+    if ($dim -gt 0) {
         $voci += [pscustomobject]@{
             Nome = 'File di ibernazione (hiberfil.sys)'
             Byte = $dim
@@ -1052,74 +1050,4 @@ function Get-SysBackup {
         CronologiaUltimo      = $fhUltimo
         OneDrive              = (($documenti -like '*\OneDrive*') -or ($desktop -like '*\OneDrive*'))
     }
-}
-
-# ------------------------------------------------------------
-#   Cartelle e file piu' grandi della cartella personale
-#   Una sola visita dell'albero, con un tempo massimo: se scade
-#   si mostra cio' che e' stato misurato, dichiarandolo parziale.
-#   Junction e link simbolici non si seguono: porterebbero fuori
-#   dalla cartella o creerebbero cicli e doppi conteggi. I file
-#   "solo nel cloud" di OneDrive non occupano spazio e non contano.
-# ------------------------------------------------------------
-function Get-SysGrandi {
-    param([string]$Radice = $env:USERPROFILE, [int]$SecondiMax = 30, [long]$SogliaFile = 100MB)
-    $soloCloud = 0x400000 -bor 0x40000 -bor 0x1000   # RecallOnDataAccess, RecallOnOpen, Offline
-    $cartelle = @{}
-    $file = New-Object System.Collections.ArrayList
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $parziale = $false
-    $pila = New-Object System.Collections.Stack
-    $sciolti = '(file nella cartella personale)'
-
-    try {
-        foreach ($f in (New-Object System.IO.DirectoryInfo($Radice)).EnumerateFileSystemInfos()) {
-            if ($f -is [System.IO.DirectoryInfo]) {
-                if (-not (Test-CartellaDaVisitare $f)) { continue }
-                $cartelle[$f.Name] = [long]0
-                $pila.Push(@($f, $f.Name))
-            } elseif (-not ([int]$f.Attributes -band $soloCloud)) {
-                $cartelle[$sciolti] = [long]$cartelle[$sciolti] + $f.Length
-                if ($f.Length -ge $SogliaFile) { [void]$file.Add([pscustomobject]@{ Percorso = $f.FullName; Byte = $f.Length }) }
-            }
-        }
-    } catch { }
-
-    while ($pila.Count -gt 0) {
-        if ($sw.Elapsed.TotalSeconds -gt $SecondiMax) { $parziale = $true; break }
-        $voce = $pila.Pop()
-        $primo = $voce[1]
-        try {
-            # L'enumerazione puo' fallire a meta' (accesso negato):
-            # si tiene cio' che e' gia' stato letto.
-            foreach ($f in $voce[0].EnumerateFileSystemInfos()) {
-                if ($f -is [System.IO.DirectoryInfo]) {
-                    if (Test-CartellaDaVisitare $f) { $pila.Push(@($f, $primo)) }
-                } elseif (-not ([int]$f.Attributes -band $soloCloud)) {
-                    $cartelle[$primo] = [long]$cartelle[$primo] + $f.Length
-                    if ($f.Length -ge $SogliaFile) { [void]$file.Add([pscustomobject]@{ Percorso = $f.FullName; Byte = $f.Length }) }
-                }
-            }
-        } catch { }
-    }
-
-    return [pscustomobject]@{
-        Radice   = $Radice
-        Cartelle = @($cartelle.GetEnumerator() | Where-Object { $_.Value -gt 0 } | Sort-Object Value -Descending |
-                     Select-Object -First 10 | ForEach-Object { [pscustomobject]@{ Nome = $_.Key; Byte = [long]$_.Value } })
-        File     = @($file | Sort-Object Byte -Descending | Select-Object -First 10)
-        Parziale = $parziale
-        Secondi  = $SecondiMax
-    }
-}
-
-# Le cartelle di OneDrive sono reparse point "cloud" e vanno
-# visitate; junction e link simbolici no.
-function Test-CartellaDaVisitare {
-    param([System.IO.DirectoryInfo]$Cartella)
-    if (-not ([int]$Cartella.Attributes -band 0x400)) { return $true }
-    try {
-        $tipo = (Get-Item -LiteralPath $Cartella.FullName -Force -ErrorAction Stop).LinkType
-        return (-not $tipo)
-    } catch { return $false }
 }

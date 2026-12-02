@@ -161,17 +161,6 @@ function Format-Stima {
     return ('circa {0} minuti' -f $min)
 }
 
-function Measure-FolderBytes {
-    param([string]$Path)
-    if (-not $Path -or -not (Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)) { return [long]0 }
-    try {
-        $sum = (Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue |
-                Measure-Object -Property Length -Sum).Sum
-        if ($null -eq $sum) { return [long]0 }
-        return [long]$sum
-    } catch { return [long]0 }
-}
-
 # ============================================================
 #   CACHE DELLE QUERY CIM
 #   Win32_OperatingSystem veniva interrogata tre volte durante
@@ -206,56 +195,6 @@ function Get-CimCached {
 }
 
 function Clear-CimCache { $script:CimCache = @{} }
-
-# ------------------------------------------------------------
-#   Misura con budget di tempo.
-#   Su una Windows.old da decine di GB l'enumerazione ricorsiva
-#   puo' richiedere minuti, e un'analisi che si blocca senza
-#   spiegazioni e' peggio di un dato approssimato. Qui si misura
-#   in un runspace separato e, scaduto il tempo, si restituisce
-#   quanto raccolto dichiarando che e' un valore parziale.
-# ------------------------------------------------------------
-function Measure-FolderBytesLimitato {
-    param(
-        [Parameter(Mandatory=$true)][string]$Path,
-        [int]$SecondiMax = 20
-    )
-    $vuoto = [pscustomobject]@{ Byte = [long]0; Parziale = $false }
-    if (-not (Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)) { return $vuoto }
-
-    $condiviso = [hashtable]::Synchronized(@{ Byte = [long]0; Fatto = $false })
-    $rs = [runspacefactory]::CreateRunspace()
-    $rs.ApartmentState = 'MTA'; $rs.ThreadOptions = 'ReuseThread'
-    $rs.Open()
-    $rs.SessionStateProxy.SetVariable('cond', $condiviso)
-    $rs.SessionStateProxy.SetVariable('percorso', $Path)
-
-    $ps = [powershell]::Create()
-    $ps.Runspace = $rs
-    [void]$ps.AddScript({
-        try {
-            $t = [long]0
-            Get-ChildItem -LiteralPath $percorso -Recurse -File -Force -ErrorAction SilentlyContinue |
-                ForEach-Object { $t += $_.Length; $cond['Byte'] = $t }
-            $cond['Byte'] = $t
-        } catch { }
-        $cond['Fatto'] = $true
-    })
-    $null = $ps.BeginInvoke()
-
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    while (-not $condiviso['Fatto'] -and $sw.Elapsed.TotalSeconds -lt $SecondiMax) {
-        Start-Sleep -Milliseconds 200
-    }
-    $parziale = -not $condiviso['Fatto']
-    $byte = [long]$condiviso['Byte']
-
-    if ($parziale) { try { $ps.Stop() } catch { } }
-    try { $ps.Dispose() } catch { }
-    try { $rs.Close(); $rs.Dispose() } catch { }
-
-    return [pscustomobject]@{ Byte = $byte; Parziale = $parziale }
-}
 
 function Get-FreeSpace {
     param([string]$DriveLetter = $env:SystemDrive)
@@ -412,6 +351,82 @@ function Invoke-LongNative {
     Remove-Item -LiteralPath $tmpOut, $tmpErr -Force -ErrorAction SilentlyContinue
     if ($null -eq $out) { $out = '' }
     return [pscustomobject]@{ ExitCode = $exit; Output = $out.Trim(); TimedOut = $timedOut; Avviato = $true }
+}
+
+# ------------------------------------------------------------
+#   Cosa hanno trovato SFC e DISM
+#
+#   I loro messaggi a schermo cambiano con la lingua e con la
+#   versione di Windows. Il registro CBS.log invece e' sempre in
+#   inglese: Microsoft descrive li' le righe di SFC, marcate [SR].
+#   https://learn.microsoft.com/troubleshoot/windows-client/installing-updates-features-roles/analyze-sfc-program-log-file-entries
+#   Si legge solo cio' che e' stato aggiunto durante l'operazione.
+# ------------------------------------------------------------
+$script:CbsLog = Join-Path $env:WINDIR 'Logs\CBS\CBS.log'
+
+function Get-PosizioneCbs {
+    try { return [long](New-Object System.IO.FileInfo($script:CbsLog)).Length } catch { return [long]0 }
+}
+
+# $Attesa: testo con cui finisce il resoconto. Il servizio di Windows
+# puo' scriverlo qualche secondo dopo la fine del comando.
+function Read-CbsDa {
+    param([long]$Posizione, [string]$Attesa = '')
+    $testo = ''
+    for ($i = 0; $i -lt 10; $i++) {
+        try {
+            $f = New-Object System.IO.FileStream($script:CbsLog, 'Open', 'Read', ([System.IO.FileShare]'ReadWrite, Delete'))
+            try {
+                # Registro ricominciato da capo: si legge dall'inizio.
+                if ($f.Length -lt $Posizione) { $Posizione = 0 }
+                [void]$f.Seek([math]::Max($Posizione, $f.Length - 50MB), 'Begin')
+                $testo = (New-Object System.IO.StreamReader($f, [System.Text.Encoding]::UTF8)).ReadToEnd()
+            } finally { $f.Dispose() }
+        } catch { return '' }
+        if (-not $Attesa -or $testo -match $Attesa) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    return $testo
+}
+
+# $null se nel testo non c'e' un resoconto di SFC.
+function Get-EsitoSfc {
+    param([string]$Testo)
+    if ($Testo -notmatch '\[SR\] (Verify|Repair) complete') { return $null }
+    $nome = '\[SR\] {0}[^\r\n]*?"([^"\r\n]+)"[^\r\n"]*(?:by copying|from store|of |$)'
+    $riparati = @([regex]::Matches($Testo, ($nome -f 'Repair(?:ed|ing corrupted) file')) | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $restano  = @([regex]::Matches($Testo, ($nome -f 'Cannot repair member file')) | ForEach-Object { $_.Groups[1].Value } |
+                  Where-Object { $riparati -notcontains $_ } | Sort-Object -Unique)
+    return [pscustomobject]@{ Riparati = $riparati; Restano = $restano }
+}
+
+# $null se nel testo non c'e' un resoconto di DISM.
+function Get-EsitoDism {
+    param([string]$Testo)
+    $t = [regex]::Matches($Testo, 'Total Detected Corruption:\s*(\d+)')
+    if ($t.Count -eq 0) { return $null }
+    $r = [regex]::Matches($Testo, 'Total Repaired Corruption:\s*(\d+)')
+    $restano = @()
+    $elenco = [regex]::Matches($Testo, '(?s)Checking System Update Readiness\.(.*?)Summary:')
+    if ($elenco.Count -gt 0) {
+        $restano = @($elenco[$elenco.Count - 1].Groups[1].Value -split "`r?`n" |
+                     Where-Object { $_ -match 'CBS\s+\([a-z]\)\s' -and $_ -notmatch '\(Fixed\)' } |
+                     ForEach-Object { if ($_ -match '\\([^\\\s]+)\s*$') { $matches[1] } elseif ($_ -match '(\S+)\s*$') { $matches[1] } } | Sort-Object -Unique)
+    }
+    return [pscustomobject]@{
+        Trovati  = [int]$t[$t.Count - 1].Groups[1].Value
+        Riparati = $(if ($r.Count) { [int]$r[$r.Count - 1].Groups[1].Value } else { 0 })
+        Restano  = $restano
+    }
+}
+
+# Pochi nomi per intero, il resto contato.
+function Join-Nomi {
+    param($Nomi, [int]$Massimo = 3)
+    $n = @($Nomi)
+    $t = @($n | Select-Object -First $Massimo) -join ', '
+    if ($n.Count -gt $Massimo) { $t += ' e altri {0}' -f ($n.Count - $Massimo) }
+    return $t
 }
 
 # ============================================================
@@ -598,9 +613,7 @@ function Clear-FolderContent {
                 # restituisce i byte della destinazione.
                 $dim = [long]0
             } elseif ($v.PSIsContainer) {
-                $s = (Get-ChildItem -LiteralPath $v.FullName -Recurse -File -Force -ErrorAction SilentlyContinue |
-                      Measure-Object -Property Length -Sum).Sum
-                if ($s) { $dim = [long]$s }
+                $dim = Measure-FolderBytes $v.FullName
             } else {
                 $dim = [long]$v.Length
             }
@@ -608,6 +621,7 @@ function Clear-FolderContent {
 
         if ($Ctx.DryRun) {
             $liberati += $dim; $rimossi++
+            $Ctx.Voce($v.FullName, $dim)
             continue
         }
 
@@ -620,9 +634,8 @@ function Clear-FolderContent {
             $resto = [long]0
             try {
                 if (Test-Path -LiteralPath $v.FullName -ErrorAction SilentlyContinue) {
-                    $r = (Get-ChildItem -LiteralPath $v.FullName -Recurse -File -Force -ErrorAction SilentlyContinue |
-                          Measure-Object -Property Length -Sum).Sum
-                    if ($r) { $resto = [long]$r }
+                    if ($v.PSIsContainer) { $resto = Measure-FolderBytes $v.FullName }
+                    else { $resto = [long](Get-Item -LiteralPath $v.FullName -Force -ErrorAction Stop).Length }
                 }
             } catch { }
             if ($resto -lt $dim) { $liberati += ($dim - $resto) }
@@ -669,6 +682,9 @@ function Remove-FilePattern {
     $liberati = 0; $rimossi = 0; $bloccati = 0
     foreach ($f in $file) {
         $dim = $f.Length
+        # La simulazione si controlla anche qui, non solo in chi chiama:
+        # una dimenticanza altrove non deve poter cancellare niente.
+        if ($Ctx.DryRun) { $liberati += $dim; $rimossi++; $Ctx.Voce($f.FullName, $dim); continue }
         try {
             Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
             $liberati += $dim; $rimossi++
@@ -678,6 +694,7 @@ function Remove-FilePattern {
     $Ctx.Items   += $rimossi
     $Ctx.Skipped += $bloccati
     $msg = '{0}: {1} liberati, {2} file' -f $Etichetta, (Format-Bytes $liberati), $rimossi
+    if ($Ctx.DryRun) { $msg = '{0}: {1} in {2} file (simulazione)' -f $Etichetta, (Format-Bytes $liberati), $rimossi }
     if ($bloccati -gt 0) { $msg += (', {0} in uso (saltati)' -f $bloccati) }
     $Ctx.Note($msg)
 }
@@ -697,6 +714,7 @@ function New-TaskContext {
         Notes        = (New-Object System.Collections.Generic.List[string])
         DryRun       = [bool]$DryRun
         RebootNeeded = $false
+        Voci         = (New-Object System.Collections.ArrayList)
     }
 
     $ctx | Add-Member -MemberType ScriptMethod -Name Note -Value {
@@ -704,6 +722,13 @@ function New-TaskContext {
         $this.Notes.Add($m) | Out-Null
         Write-Detail $m
         Write-Log $m 'INFO'
+    }
+
+    # Anteprima: cio' che in simulazione risulta cancellabile, voce per
+    # voce. Il terzo valore e' il nome da mostrare, se diverso dal file.
+    $ctx | Add-Member -MemberType ScriptMethod -Name Voce -Value {
+        param([string]$Percorso, [long]$Byte, [string]$Nome = '')
+        [void]$this.Voci.Add([pscustomobject]@{ Percorso = $Percorso; Byte = $Byte; Nome = $Nome })
     }
 
     $ctx | Add-Member -MemberType ScriptMethod -Name Fail -Value {
@@ -714,6 +739,22 @@ function New-TaskContext {
     }
 
     return $ctx
+}
+
+# In simulazione lo stesso file puo' comparire in due operazioni: la
+# cartella temporanea dell'utente sta anche in "tutti i profili". Nella
+# realta' la seconda lo trova gia' cancellato, quindi il totale previsto
+# lo deve contare una volta sola. $Viste si passa uguale a ogni chiamata.
+function New-VociViste { return ,(New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)) }
+
+function Remove-VociGiaViste {
+    param($Risultato, [System.Collections.Generic.HashSet[string]]$Viste)
+    $restano = New-Object System.Collections.ArrayList
+    foreach ($v in $Risultato.Voci) {
+        if ($Viste.Add($v.Percorso)) { [void]$restano.Add($v) }
+        else { $Risultato.Bytes = [math]::Max([long]0, $Risultato.Bytes - $v.Byte) }
+    }
+    $Risultato.Voci = $restano
 }
 
 # Esegue un singolo task e restituisce un oggetto risultato con
@@ -769,5 +810,6 @@ function Invoke-Task {
         Reboot   = $reboot
         Durata   = $sw.Elapsed
         HardFail = $hardFail
+        Voci     = $ctx.Voci
     }
 }

@@ -32,8 +32,10 @@ function Titolo { param($t) Write-Host ''; Write-Host ('=== ' + $t + ' ===') }
 
 . (Join-Path $Radice 'lib\Common.ps1')
 . (Join-Path $Radice 'lib\Core.ps1')
+. (Join-Path $Radice 'lib\Disco.ps1')
 . (Join-Path $Radice 'lib\Tasks.ps1')
 . (Join-Path $Radice 'lib\Analysis.ps1')
+. (Join-Path $Radice 'lib\Monitor.ps1')
 . (Join-Path $Radice 'lib\ConsoleUI.ps1')
 $cartellaLog = Join-Path $env:TEMP 'tb_reale_log'
 $null = Initialize-Log -Directory $cartellaLog -Keep 3

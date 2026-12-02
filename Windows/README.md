@@ -33,25 +33,62 @@ I parametri si possono combinare, per esempio `-Auto -DryRun`.
 
 ## La finestra grafica
 
-- **A sinistra** le operazioni da spuntare, con livello di rischio e tempo stimato.
-  In alto la casella di ricerca e i pulsanti di selezione rapida.
-- **A destra** la descrizione della selezione e, durante il lavoro, l'output con il tempo rimanente.
+- **A sinistra** le operazioni, divise per rischio: sicure, avanzate, con riavvio, sconsigliate.
+  La casella sul titolo sceglie tutto il gruppo, la freccia mostra la descrizione.
+- **A destra** cinque schede:
+
+| Scheda | Cosa mostra |
+|---|---|
+| Inizio | spazio sul disco, le due analisi, la diagnosi per problema |
+| Operazioni | cosa verrà eseguito, l'avanzamento e il risultato di ogni voce |
+| Analisi | ciò che merita attenzione, con il pulsante che porta al rimedio, e tutti i controlli |
+| Spazio | che cosa occupa il disco: i tuoi file, i programmi, Windows, ciò che si può pulire |
+| Testo completo | lo stesso testo della versione da console |
+
+- **Simulazione** (in basso): mostra quanto spazio libera ogni operazione e quali file
+  verrebbero cancellati, senza toccare niente.
 - **Doppio clic** su un'operazione: la esegue da sola, dopo conferma.
 - **Interrompi** si ferma alla fine dell'operazione in corso, mai a metà.
-- **Esporta report** salva il contenuto del pannello.
-- **Diagnosi guidata** (in alto): parti dal problema, "Internet non va", "il PC è lento" o
-  "il disco è pieno", e la diagnosi controlla solo ciò che lo spiega. Se c'è un'operazione
-  che può aiutare, viene già selezionata a sinistra.
+- **Esporta report** salva analisi e operazioni della sessione.
 - **Programmi all'avvio** (in alto): apre Impostazioni → App → Avvio.
 
 La finestra ricorda dimensione e ultima selezione, e segue il tema chiaro o scuro di Windows.
+
+### Diagnosi
+
+Parti dal problema, "Internet non va", "il PC è lento" o "il disco è pieno": la diagnosi controlla
+solo ciò che lo spiega. Se c'è un'operazione che può aiutare, la seleziona già.
+
+### Monitor risorse
+
+Dice in una frase se c'è un problema, chi lo causa e cosa puoi fare. Sotto, chi sta usando
+processore, memoria, disco, rete e scheda grafica; di fianco batteria, connessione e stato del sistema.
+Legge soltanto. Non chiude i programmi: per quello apre Gestione attività.
+
+- **Dall'accensione** mostra quanto ha usato ogni programma da quando il PC è acceso: i conti li tiene
+  Windows, anche a System Toolbox chiuso. Con l'avvio rapido, "Arresta" non li azzera: lo fa "Riavvia".
+- **Adesso** mostra chi sta lavorando in questo momento.
+- I grafici partono da quando apri System Toolbox e arrivano a mezz'ora: Windows non conserva
+  l'andamento momento per momento. A schermata chiusa legge ogni 15 secondi.
+
+Non può mostrare:
+
+- i Mbit/s di ogni programma: conta le connessioni aperte;
+- la velocità massima della linea: mostra quanto stai usando adesso;
+- la temperatura del processore, che su molti PC Windows non legge in modo affidabile.
+
+### Cosa occupa il disco
+
+Si misura con l'analisi completa o dalla scheda Spazio, di solito in meno di un minuto. Ogni programma
+è sommato ai suoi dati. I file "solo nel cloud" non contano. Il peso di Windows è approssimato:
+alcuni file compaiono in più cartelle ma occupano spazio una volta sola.
 
 ### Punto di ripristino
 
 | Selezione | Consiglio |
 |---|---|
-| solo voci `[sicuro]` | non serve |
-| con voci `[avanzato]` o `[riavvio]` | consigliato |
+| solo voci sicure | non serve |
+| con voci avanzate o con riavvio | consigliato |
 
 ## Menu testuale
 
@@ -151,7 +188,7 @@ Usa **Rete leggera** di routine. **Rete reset** serve solo quando la connessione
 | Punti di ripristino, driver con errori, manutenzione automatica | | ✓ |
 | Spazio recuperabile, errori di sistema, eventi del disco | | ✓ |
 | Backup: Cronologia file e OneDrive | | ✓ |
-| Cartelle e file più grandi della cartella personale | | ✓ |
+| Che cosa occupa il disco, cartelle e file più grandi | | ✓ |
 
 Alla fine, **Cosa merita attenzione** elenca solo ciò che richiede una scelta, e
 **Novità dall'ultima analisi** mostra cosa è comparso o sparito rispetto alla volta prima.
@@ -199,7 +236,7 @@ Copia `Toolbox.conf.esempio` in `Toolbox.conf`.
 powershell -ExecutionPolicy Bypass -File "test\Collaudo.ps1"
 ```
 
-108 controlli. Non toccano il sistema: usano cartelle e una chiave di registro di prova, poi rimosse.
+211 controlli. Non toccano il sistema: usano cartelle e una chiave di registro di prova, poi rimosse.
 Lo strumento è stato provato anche su un PC Windows reale.
 
 ## File
@@ -212,5 +249,6 @@ Toolbox.conf.esempio   configurazione d'esempio
 icona.ico              icona della finestra
 lib\                   motore, operazioni, analisi, interfacce
 test\Collaudo.ps1      suite di collaudo
+test\Foto.ps1          immagini della finestra in ogni situazione, senza aprirla
 logs\                  log delle sessioni
 ```

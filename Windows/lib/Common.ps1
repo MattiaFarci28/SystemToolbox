@@ -298,6 +298,25 @@ function Compare-Storico {
     return $null
 }
 
+# "al 45%", ma "all'84%": otto e undici cominciano per vocale.
+function Format-Al {
+    param([double]$Percento)
+    $p = [int][math]::Round($Percento)
+    if ($p -eq 8 -or $p -eq 11 -or ($p -ge 80 -and $p -le 89)) { return "all'$p%" }
+    return "al $p%"
+}
+
+# L'ultima riga dello storico: quando, spazio libero, avvisi.
+function Get-UltimaAnalisi {
+    param([Parameter(Mandatory=$true)][string]$File)
+    if (-not (Test-Path -LiteralPath $File -ErrorAction SilentlyContinue)) { return $null }
+    $p = ([string](@(Get-Content -LiteralPath $File -ErrorAction SilentlyContinue) | Where-Object { $_ } | Select-Object -Last 1)) -split '\|'
+    $t = [long]0; $lib = [long]0; $avv = 0
+    if ($p.Count -lt 3 -or -not [long]::TryParse($p[0], [ref]$t) -or -not [long]::TryParse($p[1], [ref]$lib) -or -not [int]::TryParse($p[2], [ref]$avv)) { return $null }
+    $quando = (Get-Date '1970-01-01').AddSeconds($t)
+    return [pscustomobject]@{ Giorni = [int][math]::Max(0, [math]::Floor(((Get-Date) - $quando).TotalDays)); Liberi = $lib; Avvisi = $avv }
+}
+
 # Elenco "app_escluse" della configurazione.
 function Get-AppEscluse {
     return @(([string]$script:CFG['app_escluse']) -split '[,\s]+' | Where-Object { $_ })

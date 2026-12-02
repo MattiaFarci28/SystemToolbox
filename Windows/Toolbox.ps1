@@ -38,7 +38,7 @@ $Radice = Split-Path -Parent $MyInvocation.MyCommand.Path
 # ------------------------------------------------------------
 #   Caricamento moduli
 # ------------------------------------------------------------
-foreach ($modulo in @('Common.ps1','Core.ps1','Tasks.ps1','Analysis.ps1','ConsoleUI.ps1')) {
+foreach ($modulo in @('Common.ps1','Core.ps1','Disco.ps1','Tasks.ps1','Analysis.ps1','Monitor.ps1','ConsoleUI.ps1')) {
     $percorso = Join-Path $Radice ('lib\' + $modulo)
     if (-not (Test-Path -LiteralPath $percorso)) {
         Write-Host (" [ERRORE] File mancante: {0}" -f $percorso) -ForegroundColor Red
@@ -259,6 +259,7 @@ function Invoke-Insieme {
     }
 
     $spazioPrima = Get-FreeSpace
+    $viste = New-VociViste
     # ArrayList: vedi nota in Core.ps1 su @() e List[object] in PS 5.1
     $risultati = New-Object System.Collections.ArrayList
     $n = 0
@@ -272,6 +273,7 @@ function Invoke-Insieme {
         Write-Host ''
         Write-Step ('{0}/{1}' -f $n, $tot) $t.Nome
         $r = Invoke-Task -Task $t -DryRun:$script:Simula
+        if ($script:Simula) { Remove-VociGiaViste -Risultato $r -Viste $viste }
         $risultati.Add($r) | Out-Null
         switch ($r.Esito) {
             'OK'       { Write-Ok   '[completato]' }

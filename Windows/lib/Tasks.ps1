@@ -166,6 +166,12 @@ $script:TaskRegistry = @(
         # (documentazione Microsoft): si misura quindi solo la sua
         # cartella, $Recycle.Bin\<SID>, non quelle degli altri utenti.
         $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        # Nel cestino i file hanno nomi come $RX4K2.zip: quello vero lo
+        # conosce la Shell (10 = cestino, ShellSpecialFolderConstants).
+        $nomiVeri = @{}
+        if ($ctx.DryRun) {
+            try { foreach ($x in (New-Object -ComObject Shell.Application).Namespace(10).Items()) { $nomiVeri[[string]$x.Path] = [string]$x.Name } } catch { }
+        }
         foreach ($d in $dischi) {
             $lettera = $d.DeviceID.TrimEnd(':')
             $cartella = Join-Path (Join-Path ($d.DeviceID + '\') '$Recycle.Bin') $sid
@@ -177,7 +183,10 @@ $script:TaskRegistry = @(
                       Where-Object { $_.Name -ne 'desktop.ini' })
             $prima = [long]0
             foreach ($v in $voci) {
-                if ($v.PSIsContainer) { $prima += Measure-FolderBytes $v.FullName } else { $prima += $v.Length }
+                $dim = [long]$(if ($v.PSIsContainer) { Measure-FolderBytes $v.FullName } else { $v.Length })
+                $prima += $dim
+                # I file $I... sono le schede che Windows affianca a ogni $R...
+                if ($ctx.DryRun -and $v.Name -notlike '$I*') { $ctx.Voce($v.FullName, $dim, [string]$nomiVeri[$v.FullName]) }
             }
 
             if ($ctx.DryRun) {
@@ -248,6 +257,7 @@ $script:TaskRegistry = @(
             if ($ctx.DryRun) {
                 $ctx.Note(('MEMORY.DMP: {0} eliminabili (simulazione)' -f (Format-Bytes $dim)))
                 $ctx.Bytes += $dim
+                $ctx.Voce($memdmp, $dim)
             } else {
                 try {
                     Remove-Item -LiteralPath $memdmp -Force -ErrorAction Stop
@@ -276,7 +286,11 @@ $script:TaskRegistry = @(
             (Join-Path $env:WINDIR 'ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache')
         )
         $prima = 0
-        foreach ($c in $cartelle) { $prima += (Measure-FolderBytes $c) }
+        foreach ($c in $cartelle) {
+            $dim = Measure-FolderBytes $c
+            $prima += $dim
+            if ($ctx.DryRun -and $dim -gt 0) { $ctx.Voce($c, $dim) }
+        }
 
         if ($ctx.DryRun) {
             $ctx.Note(('Delivery Optimization: {0} eliminabili (simulazione)' -f (Format-Bytes $prima)))
@@ -311,7 +325,12 @@ $script:TaskRegistry = @(
     Descrizione = 'Ricostruisce la cache dei caratteri. Utile se il testo appare corrotto.'
     Azione = {
         param($ctx)
-        if ($ctx.DryRun) { $ctx.Note('Cache font: verrebbe rigenerata (simulazione)'); return }
+        if ($ctx.DryRun) {
+            # Si misura soltanto: i servizi restano accesi.
+            Clear-FolderContent -Path (Join-Path $env:WINDIR 'ServiceProfiles\LocalService\AppData\Local\FontCache') -Ctx $ctx -Etichetta 'FontCache'
+            Remove-FilePattern -Path (Join-Path $env:WINDIR 'ServiceProfiles\LocalService\AppData\Local') -Filtro 'FontCache*.dat' -Ctx $ctx -Etichetta 'FontCache*.dat'
+            return
+        }
         $stato = Stop-ServiceSet -Names @('FontCache','FontCache3.0.0.0') -Ctx $ctx -TimeoutSec 15
         # finally: i servizi tornano come prima anche se la pulizia
         # si interrompe per un errore imprevisto.
@@ -384,7 +403,7 @@ $script:TaskRegistry = @(
         if ($ctx.DryRun) {
             $dim = 0
             Get-ChildItem -LiteralPath $cartella -Filter '*cache*.db' -File -Force -ErrorAction SilentlyContinue |
-                ForEach-Object { $dim += $_.Length }
+                ForEach-Object { $dim += $_.Length; $ctx.Voce($_.FullName, $_.Length) }
             $ctx.Note(('Cache miniature: {0} eliminabili (simulazione)' -f (Format-Bytes $dim)))
             $ctx.Bytes += $dim
             return
@@ -418,9 +437,8 @@ $script:TaskRegistry = @(
         param($ctx)
         $servizi = @('wuauserv','bits','cryptSvc','appidsvc')
         if ($ctx.DryRun) {
-            $p = Measure-FolderBytes (Join-Path $env:WINDIR 'SoftwareDistribution\Download')
-            $ctx.Note(('Cache Windows Update: {0} eliminabili (simulazione)' -f (Format-Bytes $p)))
-            $ctx.Bytes += $p
+            # Si misura soltanto: i servizi restano accesi.
+            Clear-FolderContent -Path (Join-Path $env:WINDIR 'SoftwareDistribution\Download') -Ctx $ctx -Etichetta 'Cache Windows Update'
             return
         }
         $ctx.Note('Arresto dei servizi di aggiornamento...')
@@ -439,6 +457,7 @@ $script:TaskRegistry = @(
     Id        = 'clean_componentstore'
     Nome      = 'Compattazione archivio componenti (DISM)'
     Categoria = 'Pulizia'
+    SenzaMisura = $true
     Livello   = 'Avanzato'
     Descrizione = 'Rimuove le versioni superate dei componenti di Windows. E'' l''operazione che libera piu'' spazio, ma puo'' durare 10-20 minuti e non e'' interrompibile. Le vecchie versioni vengono cancellate subito, senza i 30 giorni di attesa di Windows.'
     Azione = {
@@ -459,6 +478,12 @@ $script:TaskRegistry = @(
         $dopo = Get-FreeSpace
         $lib = $dopo - $prima
         if ($lib -gt 0) { $ctx.Bytes += $lib }
+        # Con un riavvio in sospeso Windows puo' rimandare la pulizia: il
+        # comando finisce in pochi secondi, senza errori e senza fare niente.
+        if ($lib -le 0 -and (Test-RebootPending).Pending) {
+            $ctx.Fail('Niente liberato, e c''e'' un riavvio in sospeso: Windows puo'' aver rimandato la pulizia. Riavvia il PC e ripeti.')
+            return
+        }
         $ctx.Note(('Archivio componenti compattato: {0} liberati' -f (Format-Bytes ([math]::Max(0,$lib)))))
     }
 },
@@ -507,7 +532,7 @@ $script:TaskRegistry = @(
                         if (Test-PercorsoConCollegamento -Path $cache) { continue }
                         $prima = Measure-FolderBytes $cache
                         if ($prima -le 0) { continue }
-                        if ($ctx.DryRun) { $ctx.Bytes += $prima; $n++; continue }
+                        if ($ctx.DryRun) { $ctx.Bytes += $prima; $ctx.Voce($cache, $prima); $n++; continue }
                         Get-ChildItem -LiteralPath $cache -Force -ErrorAction SilentlyContinue | ForEach-Object {
                             if (Remove-AlberoSicuro -Voce $_) { $ctx.Items++ } else { $ctx.Skipped++ }
                         }
@@ -574,6 +599,7 @@ $script:TaskRegistry = @(
         if ($ctx.DryRun) {
             $ctx.Note(('Windows.old: {0} eliminabili (simulazione)' -f (Format-Bytes $prima)))
             $ctx.Bytes += $prima
+            $ctx.Voce($cartella, $prima)
             return
         }
 
@@ -879,15 +905,19 @@ $script:TaskRegistry = @(
         param($ctx)
         if ($ctx.DryRun) { $ctx.Note('sfc /scannow (simulazione)'); return }
         $ctx.Note('Avvio di sfc /scannow, attendere...')
+        $da = Get-PosizioneCbs
         $r = Invoke-LongNative -File 'sfc.exe' -Arguments @('/scannow') -TimeoutSec 2400 -Ctx $ctx
         if ($r.TimedOut) { $ctx.Fail('SFC interrotto per timeout'); return }
-        # L'output di sfc e' in UTF-16: puo' arrivare con caratteri
-        # nulli interlacciati, li ripulisco prima di analizzarlo.
-        $testo = ($r.Output -replace "`0", '')
-        if     ($testo -match 'non ha rilevato|did not find any integrity') { $ctx.Note('Nessun problema di integrita'' rilevato') }
-        elseif ($testo -match 'ha riparato|successfully repaired')          { $ctx.Note('Trovati e riparati file danneggiati'); $ctx.RebootNeeded = $true }
-        elseif ($testo -match 'non e'' stato in grado|was unable to fix')   { $ctx.Fail('Trovati file danneggiati NON riparabili: eseguire DISM RestoreHealth') }
-        else { $ctx.Note(('SFC terminato con codice {0}' -f $r.ExitCode)) }
+        $e = Get-EsitoSfc (Read-CbsDa -Posizione $da -Attesa '\[SR\] (Verify|Repair) complete')
+        if (-not $e) {
+            if ($r.ExitCode -eq 0) { $ctx.Note('Verifica terminata senza errori') }
+            else { $ctx.Fail(('SFC ha restituito il codice {0}: i dettagli sono in {1}' -f (Format-CodiceUscita $r.ExitCode), $script:CbsLog)) }
+            return
+        }
+        if ($e.Riparati.Count -gt 0) { $ctx.Note('Riparati: ' + (Join-Nomi $e.Riparati 10)); $ctx.RebootNeeded = $true }
+        if ($e.Restano.Count -gt 0) {
+            $ctx.Fail('File di Windows danneggiati e non riparati: ' + (Join-Nomi $e.Restano) + '. Esegui "Riparazione immagine di Windows (DISM)", poi ripeti questa verifica.')
+        } elseif ($e.Riparati.Count -eq 0) { $ctx.Note('Nessun file di Windows danneggiato') }
     }
 },
 @{
@@ -900,10 +930,23 @@ $script:TaskRegistry = @(
         param($ctx)
         if ($ctx.DryRun) { $ctx.Note('DISM /RestoreHealth (simulazione)'); return }
         $ctx.Note('Avvio di DISM /RestoreHealth, puo'' richiedere parecchi minuti...')
+        $da = Get-PosizioneCbs
         $r = Invoke-LongNative -File 'dism.exe' -Arguments @('/Online','/Cleanup-Image','/RestoreHealth') -TimeoutSec 3600 -Ctx $ctx
         if ($r.TimedOut) { $ctx.Fail('DISM interrotto per timeout'); return }
-        if ($r.ExitCode -eq 0) { $ctx.Note('Immagine di Windows integra o riparata correttamente') }
-        else { $ctx.Fail(('DISM ha restituito il codice {0}' -f $r.ExitCode)) }
+        $e = Get-EsitoDism (Read-CbsDa -Posizione $da -Attesa 'Total Detected Corruption')
+        if ($r.ExitCode -eq 0) {
+            if ($e -and $e.Trovati -gt 0) { $ctx.Note(('Trovati e riparati {0} componenti danneggiati' -f $e.Trovati)) }
+            else { $ctx.Note('Immagine di Windows integra') }
+            return
+        }
+        $ctx.Note(('Codice di DISM: {0}. Registro completo: {1}' -f (Format-CodiceUscita $r.ExitCode), (Join-Path $env:WINDIR 'Logs\DISM\dism.log')))
+        $cosa = 'Riparazione non riuscita.'
+        if ($e -and $e.Trovati -gt 0) {
+            $cosa = 'Riparati {0} componenti danneggiati su {1}.' -f $e.Riparati, $e.Trovati
+            if ($e.Restano.Count -gt 0) { $cosa += ' Non riparati: ' + (Join-Nomi $e.Restano) + '.' }
+        }
+        # https://support.microsoft.com/windows/fix-issues-by-reinstalling-the-current-version-of-windows-497ac6da-7cac-4641-82a5-f50398d879a0
+        $ctx.Fail($cosa + ' Riavvia, installa gli aggiornamenti di Windows e ripeti. Se il problema resta: Impostazioni > Sistema > Ripristino > Reinstalla ora, che reinstalla la stessa versione di Windows e mantiene app, file e impostazioni.')
     }
 },
 # ------------------------------------------------------------

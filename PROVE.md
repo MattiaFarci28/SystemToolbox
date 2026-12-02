@@ -24,12 +24,18 @@ Apri `Windows\Toolbox.bat` con doppio clic.
 | W1 | Apri lo strumento | compare la richiesta UAC; se la rifiuti, lo strumento lo dice e si ferma | |
 | W2 | **Analisi completa** | la percentuale del disco è quella di Esplora risorse (clic destro su C: → Proprietà) | |
 | W3 | Seleziona **Crea punto di ripristino** → **Esegui**, poi rifallo subito | la prima volta "creato"; la seconda dice che ne esiste già uno nelle ultime 24 ore (non "creato") | |
-| W4 | Seleziona 3-4 operazioni sicure → **Esegui** → subito **Interrompi** | finisce l'operazione in corso, poi si ferma: "le operazioni rimanenti non sono state eseguite" | |
+| W4 | Seleziona 3-4 operazioni sicure → **Esegui** → subito **Interrompi** | finisce l'operazione in corso, poi si ferma e dice quante non sono state eseguite | |
 | W5 | Rilancia la stessa selezione e, durante il lavoro, chiudi la finestra con la X | chiede conferma; la finestra **non** si blocca; si chiude da sola appena finisce l'operazione in corso | |
-| W6 | Durante un'**analisi** guarda il pulsante **Interrompi** | è grigio (non cliccabile) | |
-| W7 | Seleziona **Rete leggera** → **Esegui** | la rete cade per un istante e torna; esito OK | |
+| W6 | Durante un'**analisi** guarda in basso a destra | **Esegui** è grigio e **Interrompi** non c'è | |
+| W7 | Spunta solo il gruppo **Sicure** di Rete → **Esegui** | la rete cade per un istante e torna; esito OK | |
 | W8 | **Programmi all'avvio** (pulsante in alto e tasto V) | si apre Impostazioni → App → Avvio; nella console l'elenco mostra lo stesso stato attivo/spento di quella pagina | |
-| W9 | Con **Simulazione** spuntata, seleziona **Aggiorna le applicazioni (winget)** → **Esegui** | compare l'elenco delle applicazioni da aggiornare, senza installare niente | |
+| W9 | Con **Simulazione** accesa, seleziona **Aggiorna le applicazioni (winget)** → **Esegui** | compare l'elenco delle applicazioni da aggiornare, senza installare niente | |
+| W10 | Dopo un'analisi premi **Esporta report** e salvalo | il file si apre e contiene l'analisi appena fatta | |
+| W11 | Accendi **Simulazione** con la selezione consigliata → **Simula**, poi **Mostra i file** | compaiono lo spazio di ogni voce e i file; nel cestino e nella cartella temporanea non manca niente | |
+| W12 | **Monitor risorse**: guarda Processore con **Dall'accensione**, poi **Adesso**, poi Memoria e Rete | si apre già con i dati; "Adesso" è simile a Gestione attività; **Torna alle operazioni** riporta dov'eri | |
+| W13 | Scheda **Spazio** → **Misura di nuovo** | in meno di due minuti mostra che cosa occupa il disco; premendo un file grande si apre la sua cartella | |
+| W14 | Stacca l'alimentatore con il monitor aperto (solo portatili) | la batteria passa a "in uso" e dopo poco compare quanto dura | |
+| W15 | Stringi la finestra al minimo, poi trascina il divisorio | niente testi tagliati o fuori dal bordo | |
 
 ---
 

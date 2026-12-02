@@ -4,7 +4,7 @@ name: Collaudo
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 

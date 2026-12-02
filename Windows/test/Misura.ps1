@@ -15,8 +15,10 @@
 $Radice = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 . (Join-Path $Radice 'lib\Common.ps1')
 . (Join-Path $Radice 'lib\Core.ps1')
+. (Join-Path $Radice 'lib\Disco.ps1')
 . (Join-Path $Radice 'lib\Tasks.ps1')
 . (Join-Path $Radice 'lib\Analysis.ps1')
+. (Join-Path $Radice 'lib\Monitor.ps1')
 . (Join-Path $Radice 'lib\ConsoleUI.ps1')
 $null = Initialize-Log -Directory (Join-Path $env:TEMP 'tb_misura_log') -Keep 3
 

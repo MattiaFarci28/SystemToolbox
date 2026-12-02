@@ -622,10 +622,32 @@ function Show-RebootPending {
 #   Restituisce l'elenco degli avvisi.
 # ============================================================
 
+# ------------------------------------------------------------
+#   Gli stessi risultati che si leggono a schermo, voce per voce:
+#   la finestra li mostra nella scheda Analisi. Il tipo dell'avviso
+#   dice quale rimedio proporre.
+# ------------------------------------------------------------
+$script:DatiAnalisi = $null
+
+function Add-Avviso {
+    param($Elenco, [string]$Tipo, [string]$Testo)
+    [void]$Elenco.Add($Testo)
+    if ($script:DatiAnalisi) { [void]$script:DatiAnalisi.Avvisi.Add([pscustomobject]@{ Tipo = $Tipo; Testo = $Testo; Nuovo = $false }) }
+}
+
+function Add-Controllo {
+    param([string]$Nome, [string]$Valore, [bool]$Bene = $true)
+    if ($script:DatiAnalisi) { [void]$script:DatiAnalisi.Controlli.Add([pscustomobject]@{ Nome = $Nome; Valore = $Valore; Bene = $Bene }) }
+}
+
 function Show-Analisi {
     param([switch]$Rapida)
 
     $avvisi = New-Object System.Collections.Generic.List[string]
+    $script:DatiAnalisi = @{
+        Rapida = [bool]$Rapida; Avvisi = (New-Object System.Collections.ArrayList); Controlli = (New-Object System.Collections.ArrayList)
+        Confronto = $null; Risolti = 0
+    }
     $script:AvvisiNuovi = 0
     $modo = 'completa'
     if ($Rapida) { $modo = 'rapida' }
@@ -636,7 +658,8 @@ function Show-Analisi {
 
     # La ricerca degli aggiornamenti parte subito, in parallelo:
     # e' la sezione piu' lenta e non dipende dalle altre.
-    if (-not $Rapida) { Start-SysUpdateJob }
+    # Anche la visita del disco, che lavora per conto suo.
+    if (-not $Rapida) { Start-SysUpdateJob; Start-SysOccupazione }
 
     Show-SysSummary (Get-SysSummary)
 
@@ -645,44 +668,56 @@ function Show-Analisi {
     $sup = Get-SysWindowsSupport
     Show-SysWindowsSupport $sup
     if ($sup.Noto -and -not $sup.Supportato) {
-        $avvisi.Add(('{0} non riceve piu'' aggiornamenti di sicurezza dal {1}: aggiorna Windows a una versione supportata.' -f `
-                     $sup.Nome, (Get-Date $sup.Scadenza -Format 'dd/MM/yyyy'))) | Out-Null
+        Add-Avviso $avvisi 'supporto' ('{0} non riceve piu'' aggiornamenti di sicurezza dal {1}: aggiorna Windows a una versione supportata.' -f `
+                     $sup.Nome, (Get-Date $sup.Scadenza -Format 'dd/MM/yyyy'))
     } elseif ($sup.Noto -and $sup.Giorni -le 120) {
-        $avvisi.Add(('Il supporto di {0} scade fra {1} giorni.' -f $sup.Nome, $sup.Giorni)) | Out-Null
+        Add-Avviso $avvisi 'supporto' ('Il supporto di {0} scade fra {1} giorni.' -f $sup.Nome, $sup.Giorni)
     }
+    if ($sup.Noto) { Add-Controllo 'Versione di Windows' $(if ($sup.Supportato) { $sup.Nome } else { $sup.Nome + ', non piu'' supportata' }) ($sup.Supportato -and ($null -eq $sup.Giorni -or $sup.Giorni -gt 120)) }
 
     $vol = Get-SysVolume
     Show-SysVolume $vol
     foreach ($v in $vol) {
-        if ($v.PctUsato -ge $script:CFG['disco_critico']) { $avvisi.Add(('Il disco {0} e'' pieno al {1}%: libera spazio.' -f $v.Lettera, $v.PctUsato)) | Out-Null }
-        elseif ($v.PctUsato -ge $script:CFG['disco_avviso']) { $avvisi.Add(('Il disco {0} e'' al {1}%: conviene fare spazio prima che si riempia.' -f $v.Lettera, $v.PctUsato)) | Out-Null }
+        if ($v.PctUsato -ge $script:CFG['disco_critico']) { Add-Avviso $avvisi 'spazio' ('Il disco {0} e'' pieno {1}: libera spazio.' -f $v.Lettera, (Format-Al $v.PctUsato)) }
+        elseif ($v.PctUsato -ge $script:CFG['disco_avviso']) { Add-Avviso $avvisi 'spazio' ('Il disco {0} e'' occupato {1}: conviene fare spazio prima che si riempia.' -f $v.Lettera, (Format-Al $v.PctUsato)) }
     }
+
+    foreach ($v in $vol) { Add-Controllo ('Spazio su ' + $v.Lettera) ('{0} liberi ({1}% occupato)' -f (Format-Bytes $v.Liberi), $v.PctUsato) ($v.PctUsato -lt $script:CFG['disco_avviso']) }
 
     $mem = Get-SysMemory
     Show-SysMemory $mem
-    if ($mem.PctUsato -ge $script:CFG['ram_critica']) { $avvisi.Add('Memoria RAM quasi satura: chiudi qualche applicazione o valuta un upgrade.') | Out-Null }
+    Add-Controllo 'Memoria' ('{0} di {1} in uso ({2}%)' -f (Format-Bytes $mem.Usati), (Format-Bytes $mem.Totale), $mem.PctUsato) ($mem.PctUsato -lt $script:CFG['ram_critica'])
+    if ($mem.PctUsato -ge $script:CFG['ram_critica']) { Add-Avviso $avvisi 'memoria' ('Memoria RAM quasi satura: chiudi qualche applicazione o valuta un upgrade.') }
     if ($null -ne $mem.PagefileUsati -and $mem.PagefileUsati -ge ([long]$script:CFG['swap_avviso_mb'] * 1MB)) {
-        $avvisi.Add(('File di paging in uso per {0}: la RAM non basta per il carico attuale.' -f (Format-Bytes $mem.PagefileUsati))) | Out-Null
+        Add-Avviso $avvisi 'memoria' ('File di paging in uso per {0}: la RAM non basta per il carico attuale.' -f (Format-Bytes $mem.PagefileUsati))
     }
     if ($mem.Modalita -eq 'single channel (probabile)') {
-        $avvisi.Add('I moduli di RAM sembrano sullo stesso canale: spostandone uno si guadagna banda di memoria.') | Out-Null
+        Add-Avviso $avvisi 'nessuno' ('I moduli di RAM sembrano sullo stesso canale: spostandone uno si guadagna banda di memoria.')
     }
 
-    Show-SysTopProcess (Get-SysTopProcess)
+    $topProc = Get-SysTopProcess
+    Show-SysTopProcess $topProc
+    $primoCpu = @($topProc.Cpu | Where-Object { $_.Nome -ne 'Idle' }) | Select-Object -First 1
+    if ($primoCpu) { Add-Controllo 'Processore' $(if ($primoCpu.Pct -ge 50) { '{0} ne usa il {1}%' -f $primoCpu.Nome, $primoCpu.Pct } else { 'nessun programma lo blocca' }) ($primoCpu.Pct -lt 50) }
 
     if (-not $Rapida) {
         $pow = Get-SysPower
         Show-SysPower $pow
         if ($pow.ModalitaAc -like 'Massimo risparmio*') {
-            $avvisi.Add('Modalita'' risparmio energetico attiva anche con l''alimentatore collegato: limita le prestazioni.') | Out-Null
+            Add-Avviso $avvisi 'energia' ('Modalita'' risparmio energetico attiva anche con l''alimentatore collegato: limita le prestazioni.')
         }
 
         $salute = Get-SysDiskHealth
         Show-SysDiskHealth $salute
         foreach ($d in $salute) {
-            if ($d.Salute -ne 'Healthy') { $avvisi.Add(('Disco "{0}" in stato {1}: esegui subito un backup.' -f $d.Nome, $d.Salute)) | Out-Null }
-            if ($null -ne $d.Temp -and $d.Temp -ge 70) { $avvisi.Add(('Disco "{0}" a {1} gradi: verifica il raffreddamento.' -f $d.Nome, $d.Temp)) | Out-Null }
-            if ($null -ne $d.Usura -and $d.Usura -ge 80) { $avvisi.Add(('Disco "{0}" con usura al {1}%: pianifica la sostituzione.' -f $d.Nome, $d.Usura)) | Out-Null }
+            $val = $(if ($d.Salute -eq 'Healthy') { 'regolare' } else { $d.Salute })
+            if ($null -ne $d.Usura) { $val += ', usura {0}%' -f $d.Usura }
+            Add-Controllo ('Disco ' + $d.Nome) $val ($d.Salute -eq 'Healthy' -and -not ($d.Usura -ge 80) -and -not ($d.Temp -ge 70))
+        }
+        foreach ($d in $salute) {
+            if ($d.Salute -ne 'Healthy') { Add-Avviso $avvisi 'backup' ('Disco "{0}" in stato {1}: esegui subito un backup.' -f $d.Nome, $d.Salute) }
+            if ($null -ne $d.Temp -and $d.Temp -ge 70) { Add-Avviso $avvisi 'nessuno' ('Disco "{0}" a {1} gradi: verifica il raffreddamento.' -f $d.Nome, $d.Temp) }
+            if ($null -ne $d.Usura -and $d.Usura -ge 80) { Add-Avviso $avvisi 'backup' ('Disco "{0}" con usura al {1}%: pianifica la sostituzione.' -f $d.Nome, $d.Usura) }
 
             # Andamento rispetto alle analisi precedenti.
             $err = $null
@@ -690,7 +725,7 @@ function Show-Analisi {
             $and = Compare-SmartStorico -Disco $d.Nome -Stato $d.Salute -Usura $d.Usura -Errori $err
             foreach ($p in $and.Peggioramenti) {
                 Write-Warn ('{0}: {1}' -f $d.Nome, $p)
-                $avvisi.Add(('Disco "{0}": {1} rispetto a {2} giorni fa. Fai un backup e tieni d''occhio il disco.' -f $d.Nome, $p, $and.Giorni)) | Out-Null
+                Add-Avviso $avvisi 'backup' ('Disco "{0}": {1} rispetto a {2} giorni fa. Fai un backup e tieni d''occhio il disco.' -f $d.Nome, $p, $and.Giorni)
             }
             if ($null -ne $and.Giorni -and @($and.Peggioramenti).Count -eq 0) {
                 Write-Dim ('{0}: nessun peggioramento rispetto a {1} giorni fa.' -f $d.Nome, $and.Giorni)
@@ -700,62 +735,76 @@ function Show-Analisi {
 
     $svc = Get-SysService
     Show-SysService $svc
+    $svcKo = @($svc | Where-Object { $_.Problema }).Count
+    Add-Controllo 'Servizi' $(if ($svcKo) { '{0} con problemi' -f $svcKo } else { 'regolari' }) ($svcKo -eq 0)
     foreach ($s in ($svc | Where-Object { $_.Problema })) {
-        $avvisi.Add(('Servizio "{0}": {1}.' -f $s.Etichetta, $s.Motivo)) | Out-Null
+        Add-Avviso $avvisi 'servizi' ('Servizio "{0}": {1}.' -f $s.Etichetta, $s.Motivo)
     }
 
     $sec = Get-SysSecurity
     Show-SysSecurity $sec
-    if ($sec.Defender -and -not $sec.Defender.TempoReale) { $avvisi.Add('La protezione in tempo reale di Defender e'' disattivata.') | Out-Null }
-    if ($sec.Defender -and $sec.Defender.EtaFirme -ge 7)  { $avvisi.Add('Le firme antivirus hanno piu'' di una settimana.') | Out-Null }
+    if ($sec.Defender) { Add-Controllo 'Antivirus' $(if ($sec.Defender.TempoReale) { 'attivo' } else { 'protezione in tempo reale spenta' }) ([bool]$sec.Defender.TempoReale -and $sec.Defender.EtaFirme -lt 7) }
+    if (@($sec.Firewall).Count -gt 0) {
+        $fwKo = @($sec.Firewall | Where-Object { -not $_.Attivo }).Count
+        Add-Controllo 'Firewall' $(if ($fwKo) { 'spento su {0} profili' -f $fwKo } else { 'attivo' }) ($fwKo -eq 0)
+    }
+    if ($sec.Defender -and -not $sec.Defender.TempoReale) { Add-Avviso $avvisi 'sicurezza' ('La protezione in tempo reale di Defender e'' disattivata.') }
+    if ($sec.Defender -and $sec.Defender.EtaFirme -ge 7)  { Add-Avviso $avvisi 'sicurezza' ('Le firme antivirus hanno piu'' di una settimana.') }
     foreach ($f in ($sec.Firewall | Where-Object { -not $_.Attivo })) {
-        $avvisi.Add(('Firewall disattivato sul profilo {0}.' -f $f.Profilo)) | Out-Null
+        Add-Avviso $avvisi 'sicurezza' ('Firewall disattivato sul profilo {0}.' -f $f.Profilo)
     }
 
     $bat = Get-SysBattery
     if ($bat) {
         Show-SysBattery $bat
+        if ($null -ne $bat.SalutePct) { Add-Controllo 'Batteria' ('salute {0}%' -f $bat.SalutePct) ($bat.SalutePct -ge 60) }
         if ($null -ne $bat.SalutePct -and $bat.SalutePct -lt 60) {
-            $avvisi.Add(('Salute della batteria al {0}%: sostituzione consigliata.' -f $bat.SalutePct)) | Out-Null
+            Add-Avviso $avvisi 'nessuno' ('Salute della batteria al {0}%: sostituzione consigliata.' -f $bat.SalutePct)
         }
     }
 
     Write-Host ''
     Write-Dim 'Verifica della rete in corso...'
-    Show-SysNetwork (Get-SysNetwork -SkipTest:$Rapida)
+    $rete = Get-SysNetwork -SkipTest:$Rapida
+    Show-SysNetwork $rete
+    if (-not $Rapida) { Add-Controllo 'Internet' $(if ($rete.HttpsOk) { 'funziona' } elseif ($rete.PingOk) { 'raggiungibile, ma i siti non si aprono' } else { 'non raggiungibile' }) ([bool]$rete.HttpsOk) }
 
     if (-not $Rapida) {
         Write-Host ''
         Write-Dim 'Interrogazione di Windows Update, puo'' richiedere fino a un minuto...'
         $upd = Get-SysUpdate
         Show-SysUpdate $upd
+        if ($upd.Ok) { Add-Controllo 'Aggiornamenti' $(if ($upd.Conteggio) { '{0} in sospeso' -f $upd.Conteggio } else { 'nessuno in sospeso' }) ($upd.Conteggio -eq 0) }
         if ($upd.Ok -and $upd.Conteggio -gt 0) {
-            $avvisi.Add(('{0} aggiornamenti di Windows in sospeso.' -f $upd.Conteggio)) | Out-Null
+            Add-Avviso $avvisi 'aggiornamenti' $(if ($upd.Conteggio -eq 1) { 'Un aggiornamento di Windows in sospeso.' } else { '{0} aggiornamenti di Windows in sospeso.' -f $upd.Conteggio })
         }
 
         $avvio = Get-SysStartup
         Show-SysStartup $avvio
         $avviiAttivi = @($avvio | Where-Object { $_.Attivo }).Count
+        Add-Controllo 'Programmi all''avvio' ('{0} attivi, {1} spenti' -f $avviiAttivi, (@($avvio).Count - $avviiAttivi)) ($avviiAttivi -lt $script:CFG['avvii_avviso'])
         if ($avviiAttivi -ge $script:CFG['avvii_avviso']) {
-            $avvisi.Add(('{0} programmi in avvio automatico: e'' la causa piu'' comune di boot lento.' -f $avviiAttivi)) | Out-Null
+            Add-Avviso $avvisi 'avvio' ('{0} programmi in avvio automatico: e'' la causa piu'' comune di boot lento.' -f $avviiAttivi)
         }
 
         $prot = Get-SysProtection
         Show-SysProtection $prot
+        if ($prot.Admin) { Add-Controllo 'Punti di ripristino' $(if ($prot.Punti) { '{0} disponibili' -f $prot.Punti } else { 'nessuno' }) ($prot.Punti -gt 0) }
         if ($prot.Admin -and ((-not $prot.Leggibile) -or $prot.Punti -eq 0)) {
-            $avvisi.Add('Nessun punto di ripristino disponibile: verifica che la protezione sistema sia attiva su C:.') | Out-Null
+            Add-Avviso $avvisi 'ripristino' ('Nessun punto di ripristino disponibile: verifica che la protezione sistema sia attiva su C:.')
         }
 
         $disp = Get-SysDeviceProblem
         Show-SysDeviceProblem $disp
+        Add-Controllo 'Driver' $(if (@($disp).Count) { 'dispositivi con problemi: {0}' -f @($disp).Count } else { 'nessun problema' }) (@($disp).Count -eq 0)
         if (@($disp).Count -gt 0) {
-            $avvisi.Add(('{0} dispositivi con problemi di driver.' -f @($disp).Count)) | Out-Null
+            Add-Avviso $avvisi 'driver' $(if (@($disp).Count -eq 1) { 'Un dispositivo con problemi di driver.' } else { '{0} dispositivi con problemi di driver.' -f @($disp).Count })
         }
 
         $manu = Get-SysMaintenance
         Show-SysMaintenance $manu
-        if ($manu.Trim -eq $false)           { $avvisi.Add('TRIM disattivato: sull''SSD peggiora prestazioni e durata.') | Out-Null }
-        if ($manu.SensoreMemoria -eq $false) { $avvisi.Add('Sensore memoria disattivato: attivandolo la pulizia diventa automatica.') | Out-Null }
+        if ($manu.Trim -eq $false)           { Add-Avviso $avvisi 'nessuno' ('TRIM disattivato: sull''SSD peggiora prestazioni e durata.') }
+        if ($manu.SensoreMemoria -eq $false) { Add-Avviso $avvisi 'sensore' ('Sensore memoria disattivato: attivandolo la pulizia diventa automatica.') }
 
         Write-Host ''
         Write-Dim 'Calcolo dello spazio recuperabile...'
@@ -764,27 +813,31 @@ function Show-Analisi {
         $bk = Get-SysBackup
         Show-SysBackup $bk
         $avvisoBackup = Get-AvvisoBackup $bk
-        if ($avvisoBackup) { $avvisi.Add($avvisoBackup) | Out-Null }
+        if ($avvisoBackup) { Add-Avviso $avvisi 'backup' $avvisoBackup }
+        Add-Controllo 'Backup' $(if ($bk.CronologiaUltimo) { 'ultimo il ' + (Get-Date $bk.CronologiaUltimo -Format 'dd/MM/yyyy') } elseif ($bk.OneDrive) { 'documenti su OneDrive' } else { 'nessuno rilevato' }) (-not $avvisoBackup)
 
         Write-Host ''
-        Write-Dim 'Ricerca delle cartelle e dei file piu'' grandi (al massimo 30 secondi)...'
-        Show-SysGrandi (Get-SysGrandi)
+        Write-Dim 'Attendo la misura del disco (al massimo due minuti)...'
+        [void](Show-Occupazione)
 
         Show-SysEventError (Get-SysEventError -Giorni 7)
 
         $evd = Get-SysDiskEvent -Giorni 30
         Show-SysDiskEvent $evd -Giorni 30
+        Add-Controllo 'Errori del disco' $(if (@($evd).Count) { 'presenti negli ultimi 30 giorni' } else { 'nessuno negli ultimi 30 giorni' }) (@($evd).Count -eq 0)
         if (@($evd).Count -gt 0) {
-            $avvisi.Add('Errori hardware del disco nel registro eventi: fai un backup e controlla lo stato SMART.') | Out-Null
+            Add-Avviso $avvisi 'backup' ('Errori hardware del disco nel registro eventi: fai un backup e controlla lo stato SMART.')
         }
     }
 
     $rb = Test-RebootPending
     Show-RebootPending $rb
-    if ($rb.Pending) { $avvisi.Add('Riavvio in sospeso: completalo prima di altre manutenzioni.') | Out-Null }
+    Add-Controllo 'Riavvio in sospeso' $(if ($rb.Pending) { "si'" } else { 'no' }) (-not $rb.Pending)
+    if ($rb.Pending) { Add-Avviso $avvisi 'riavvio' ('Riavvio in sospeso: completalo prima di altre manutenzioni.') }
 
     # --- confronto con l'esecuzione precedente ---
     $conf = Compare-Storico
+    $script:DatiAnalisi.Confronto = $conf
     if ($conf) {
         Write-Section 'RISPETTO ALL''ULTIMA VOLTA'
         $quando = if ($conf.Giorni -eq 0) { 'oggi' } else { ('{0} giorni fa' -f $conf.Giorni) }
@@ -801,6 +854,8 @@ function Show-Analisi {
     if ($nov) {
         Write-Section 'NOVITA'' DALL''ULTIMA ANALISI'
         $script:AvvisiNuovi = @($nov.Nuovi).Count
+        $script:DatiAnalisi.Risolti = $nov.Risolti
+        foreach ($x in $script:DatiAnalisi.Avvisi) { $x.Nuovo = (@($nov.Nuovi) -contains $x.Testo) }
         if ($script:AvvisiNuovi -eq 0 -and $nov.Risolti -eq 0) {
             Write-Ok 'Nessun problema nuovo: la situazione e'' la stessa.'
         } else {
@@ -979,6 +1034,39 @@ function Get-AvvisoBackup {
 }
 
 # ============================================================
+#   CHE COSA OCCUPA IL DISCO
+# ============================================================
+$script:DatiOccupazione = $null
+
+# Misura, mostra e conserva. Restituisce i dati, o $null se la misura
+# non e' riuscita: chi chiama prosegue senza.
+function Show-Occupazione {
+    $occ = $null
+    try { $occ = Get-SysOccupazione } catch { Write-Log ('Misura del disco: ' + $_.Exception.Message) 'WARN' }
+    if (-not $occ) { Write-Warn 'Misura del disco non riuscita: il resto dell''analisi non ne risente.'; return $null }
+    Show-SysOccupazione $occ
+    Show-SysGrandi $script:OccGrandi
+    Save-Occupazione $occ
+    $script:DatiOccupazione = $occ
+    return $occ
+}
+
+function Show-SysOccupazione {
+    param($D)
+    Write-Section 'CHE COSA OCCUPA IL DISCO'
+    foreach ($g in $D.Gruppi) {
+        if ($g.Byte -le 0) { continue }
+        $pct = 0
+        if ($D.Usati -gt 0) { $pct = $g.Byte / $D.Usati * 100 }
+        Write-Host ('   {0,12}  ' -f (Format-Bytes $g.Byte)) -NoNewline -ForegroundColor Yellow
+        Write-Host ('{0,-18} {1,3:N0}%' -f $script:GruppiSpazio[$g.Chiave].Nome, $pct)
+        Add-Report ('- {0}: {1} ({2:N0}%)' -f $script:GruppiSpazio[$g.Chiave].Nome, (Format-Bytes $g.Byte), $pct)
+        foreach ($v in @($g.Voci | Select-Object -First 3)) { Write-Dim ('             {0,10}  {1}' -f (Format-Bytes $v.Byte), $v.Nome) }
+    }
+    if ($D.Parziale) { Write-Dim 'Misura interrotta per tempo: i valori sono minimi.' }
+}
+
+# ============================================================
 #   CARTELLE E FILE PIU' GRANDI
 # ============================================================
 function Show-SysGrandi {
@@ -1012,6 +1100,7 @@ function Show-SysGrandi {
 #   Niente Read-Host qui: la stessa funzione serve la finestra.
 # ============================================================
 $script:DiagProposta = ''
+$script:DatiDiagnosi = $null
 
 function Write-Passo {
     param([ValidateSet('ok','ko','info')][string]$Esito, [string]$Testo, [string]$Consiglio = '')
@@ -1021,6 +1110,7 @@ function Write-Passo {
         'info' { Write-Host '   -    ' -ForegroundColor DarkGray -NoNewline }
     }
     Write-Host $Testo
+    if ($script:DatiDiagnosi) { [void]$script:DatiDiagnosi.Passi.Add([pscustomobject]@{ Esito = $Esito; Testo = $Testo; Consiglio = $Consiglio }) }
     Add-Report ('- ' + $Testo)
     if ($Consiglio) {
         foreach ($r in (Split-TextWidth -Testo $Consiglio -Larghezza 66)) { Write-Host ('        ' + $r) -ForegroundColor DarkGray }
@@ -1033,12 +1123,14 @@ function Write-Conclusione {
     Write-Host ''
     Write-Host '   In breve' -ForegroundColor White
     foreach ($r in (Split-TextWidth -Testo $Testo -Larghezza 70)) { Write-Host ('   ' + $r) }
+    if ($script:DatiDiagnosi) { $script:DatiDiagnosi.Conclusione = $Testo }
     Add-Report ('**In breve:** ' + $Testo)
 }
 
 function Show-Diagnosi {
     param([ValidateSet('rete','lento','disco')][string]$Tipo)
     $script:DiagProposta = ''
+    $script:DatiDiagnosi = @{ Tipo = $Tipo; Passi = (New-Object System.Collections.ArrayList); Conclusione = '' }
     switch ($Tipo) {
         'rete'  { Show-DiagnosiRete }
         'lento' { Show-DiagnosiLento }
@@ -1134,12 +1226,12 @@ function Show-DiagnosiLento {
     $paging = $false
     if ($null -ne $mem.PagefileUsati -and $mem.PagefileUsati -ge ([long]$script:CFG['swap_avviso_mb'] * 1MB)) { $paging = $true }
     if ($mem.PctUsato -ge $script:CFG['ram_critica'] -or $paging) {
-        $dett = 'RAM al {0}%' -f $mem.PctUsato
+        $dett = 'RAM {0}' -f (Format-Al $mem.PctUsato)
         if ($paging) { $dett += (', file di paging in uso per {0}' -f (Format-Bytes $mem.PagefileUsati)) }
         Write-Passo ko ('Memoria insufficiente: {0}' -f $dett) 'Windows sta usando il disco come memoria. Chiudi programmi e schede del browser che non usi; se succede sempre, serve piu'' RAM.'
         $cause++
     } else {
-        Write-Passo ok ('Memoria sufficiente (RAM al {0}%)' -f $mem.PctUsato)
+        Write-Passo ok ('Memoria sufficiente (RAM {0})' -f (Format-Al $mem.PctUsato))
     }
     if ($mem.Modalita -eq 'single channel (probabile)') {
         Write-Passo ko 'RAM in single channel' 'I moduli di memoria sembrano sullo stesso canale: spostarne uno nello slot giusto raddoppia la banda.'
@@ -1160,7 +1252,7 @@ function Show-DiagnosiLento {
 
     $sis = @(Get-SysVolume | Where-Object { $_.Lettera -eq $env:SystemDrive }) | Select-Object -First 1
     if ($sis -and $sis.PctUsato -ge $script:CFG['disco_avviso']) {
-        Write-Passo ko ('Disco di sistema pieno al {0}%' -f $sis.PctUsato) 'Con poco spazio libero Windows rallenta e gli aggiornamenti possono fallire. Una pulizia sicura recupera spazio senza rischi.'
+        Write-Passo ko ('Disco di sistema pieno {0}' -f (Format-Al $sis.PctUsato)) 'Con poco spazio libero Windows rallenta e gli aggiornamenti possono fallire. Una pulizia sicura recupera spazio senza rischi.'
         $script:DiagProposta = 'PuliziaSicura'
         $cause++
     } elseif ($sis) {
@@ -1209,12 +1301,34 @@ function Show-DiagnosiLento {
 function Show-DiagnosiDisco {
     Write-Section 'DISCO PIENO'
     $script:DiagProposta = 'PuliziaSicura'
-    Show-SysVolume (Get-SysVolume)
+    Start-SysOccupazione
+    $vol = @(Get-SysVolume)
+    Show-SysVolume $vol
+    $sis = @($vol | Where-Object { $_.Lettera -eq $env:SystemDrive }) | Select-Object -First 1
+    if ($sis) {
+        $pieno = ($sis.PctUsato -ge $script:CFG['disco_avviso'])
+        $script:DatiDiagnosi.Passi.Add([pscustomobject]@{ Esito = $(if ($pieno) { 'ko' } else { 'ok' }); Consiglio = ''
+            Testo = ('Il disco {0} e'' occupato {1}: restano {2}' -f $sis.Lettera, (Format-Al $sis.PctUsato), (Format-Bytes $sis.Liberi)) }) | Out-Null
+    }
     Write-Host ''
     Write-Dim 'Calcolo dello spazio recuperabile...'
     Show-SysSpazioRecuperabile (Get-SysSpazioRecuperabile)
     Write-Host ''
-    Write-Dim 'Ricerca delle cartelle e dei file piu'' grandi (al massimo 30 secondi)...'
-    Show-SysGrandi (Get-SysGrandi)
+    Write-Dim 'Attendo la misura del disco (al massimo due minuti)...'
+    $occ = Show-Occupazione
+    $pul = $null; $grossa = $null
+    if ($occ) {
+        $pul = @($occ.Gruppi | Where-Object { $_.Chiave -eq 'pul' })[0]
+        # Fra i file della persona: i dati dei programmi non sono suoi.
+        $grossa = @(@($occ.Gruppi | Where-Object { $_.Chiave -eq 'file' })[0].Voci)[0]
+    }
+    if ($pul -and $pul.Byte -gt 0) {
+        $script:DatiDiagnosi.Passi.Add([pscustomobject]@{ Esito = 'ko'; Consiglio = 'La pulizia sicura ne toglie una parte senza rischi, quella avanzata il resto.'
+            Testo = ('Si possono togliere {0} di file temporanei, cache e cestino' -f (Format-Bytes $pul.Byte)) }) | Out-Null
+    }
+    if ($grossa) {
+        $script:DatiDiagnosi.Passi.Add([pscustomobject]@{ Esito = 'info'; Consiglio = 'Sono file tuoi: il programma non li tocca.'
+            Testo = ('La cartella personale piu'' grande e'' {0}: {1}' -f $grossa.Nome, (Format-Bytes $grossa.Byte)) }) | Out-Null
+    }
     Write-Conclusione 'Parti dalla pulizia sicura, che non tocca i tuoi file. Per recuperare di piu'' guarda le voci qui sopra: spesso lo spazio sta in una macchina virtuale, in un vecchio archivio o nella cartella Download.'
 }
