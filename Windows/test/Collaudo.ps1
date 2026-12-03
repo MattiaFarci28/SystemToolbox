@@ -475,15 +475,45 @@ function Checkpoint-Computer {
     [CmdletBinding()] param($Description, $RestorePointType)
     Write-Warning 'A new system restore point cannot be created because one has already been created within the past 1440 minutes.'
 }
+function Get-ComputerRestorePoint {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '')]
+    [CmdletBinding()] param()
+    [pscustomobject]@{ CreationTime = (Get-Date).AddHours(-$script:OreRipristino) } | Add-Member ScriptMethod ConvertToDateTime { param($d) $d } -PassThru
+}
+$script:OreRipristino = 2
 $rp = New-RestorePoint
-Check 'con un avviso di Windows non dice "creato"' $rp.Ok $false
-Check 'spiega il limite delle 24 ore' ($rp.Messaggio -match '24 ore') $true
+Check 'punto recente: la protezione c''e''' $rp.Ok $true
+Check 'punto recente: non dice "creato adesso"' ($rp.Messaggio -match '^Vale il punto .* ogni 24 ore') $true
+$script:OreRipristino = 50
+Check 'rifiutato senza un punto recente: avviso' (New-RestorePoint).Ok $false
+Remove-Item -Path Function:\Get-ComputerRestorePoint
 function Checkpoint-Computer {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '')]
     [CmdletBinding()] param($Description, $RestorePointType)
 }
 Check 'senza avvisi risulta creato' (New-RestorePoint).Ok $true
 Remove-Item -Path Function:\Checkpoint-Computer
+
+# ------------------------------------------------------------
+Titolo 'Riavvio dei servizi'
+# Avvio finto: rifiuta le prime volte, nessun servizio viene toccato.
+function Start-Service {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+    [CmdletBinding()] param($Name)
+    $script:Avvii++
+    if ($script:Avvii -le $script:Rifiuti) { throw ('{0} rifiutato' -f $Name) }
+}
+foreach ($p in @(
+    @{ Nome = 'rifiutato una volta: si riprova';     Rifiuti = 1; Modo = 'Auto';   Atteso = '2|0|0' },
+    @{ Nome = 'sempre rifiutato, automatico: avviso'; Rifiuti = 9; Modo = 'Auto';   Atteso = '3|1|0' },
+    @{ Nome = 'sempre rifiutato, manuale: nota';      Rifiuti = 9; Modo = 'Manual'; Atteso = '3|0|1' })) {
+    $script:Avvii = 0; $script:Rifiuti = $p.Rifiuti
+    $c = New-TaskContext
+    Restore-ServiceSet -State @([pscustomobject]@{ Name = 'prova'; WasRunning = $true; StartMode = $p.Modo }) -Ctx $c
+    Check $p.Nome ('{0}|{1}|{2}' -f $script:Avvii, $c.Errors.Count, $c.Notes.Count) $p.Atteso
+}
+Remove-Item -Path Function:\Start-Service
 
 # ------------------------------------------------------------
 Titolo 'Accenti nella finestra'

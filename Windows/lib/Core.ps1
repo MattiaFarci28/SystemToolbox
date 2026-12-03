@@ -257,7 +257,14 @@ function New-RestorePoint {
     } catch {
         $m = $_.Exception.Message
         if ($m -match '24|1440|frequen') {
-            $m = 'Esiste gia'' un punto di ripristino recente (limite di 24 ore di Windows).'
+            # La protezione c'e' gia', ma solo se quel punto esiste
+            # ancora: qualcuno potrebbe averlo cancellato.
+            $ultimo = $null
+            try { $ultimo = Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object { $_.ConvertToDateTime($_.CreationTime) } | Sort-Object | Select-Object -Last 1 } catch { }
+            if ($ultimo -and $ultimo -gt (Get-Date).AddHours(-24)) {
+                return [pscustomobject]@{ Ok = $true; Messaggio = ('Vale il punto di ripristino creato il {0:dd/MM} alle {0:HH:mm}: Windows ne crea al massimo uno ogni 24 ore.' -f $ultimo) }
+            }
+            $m = 'Windows crea al massimo un punto di ripristino ogni 24 ore, e quello recente non risulta piu''.'
         }
         return [pscustomobject]@{ Ok = $false; Messaggio = $m }
     }
@@ -462,15 +469,12 @@ function Stop-ServiceSet {
         }
     }
 
-    # Attesa con budget INDIVIDUALE per ogni servizio.
+    # Attesa con budget INDIVIDUALE per ogni servizio. Si aspetta che sia
+    # fermo davvero: in StopPending si sta ancora chiudendo, tiene aperti i
+    # suoi file e non accetta di essere riavviato.
     foreach ($s in $stato) {
         if (-not $s.WasRunning) { continue }
-        $deadline = (Get-Date).AddSeconds($TimeoutSec)
-        while ((Get-Date) -lt $deadline) {
-            $svc = Get-Service -Name $s.Name -ErrorAction SilentlyContinue
-            if (-not $svc -or $svc.Status -ne 'Running') { break }
-            Start-Sleep -Milliseconds 400
-        }
+        try { (Get-Service -Name $s.Name -ErrorAction Stop).WaitForStatus('Stopped', [TimeSpan]::FromSeconds($TimeoutSec)) } catch { }
         $svc = Get-Service -Name $s.Name -ErrorAction SilentlyContinue
         if ($svc -and $svc.Status -eq 'Running') {
             $Ctx.Fail(('Il servizio {0} e'' ancora attivo dopo {1} s' -f $s.Name, $TimeoutSec))
@@ -493,8 +497,19 @@ function Restore-ServiceSet {
             $Ctx.Note(('Servizio {0} disabilitato: non riavviato' -f $s.Name))
             continue
         }
-        try { Start-Service -Name $s.Name -ErrorAction Stop }
-        catch { $Ctx.Fail(('Riavvio di {0} non riuscito: {1}' -f $s.Name, $_.Exception.Message)) }
+        # Un servizio appena fermato puo' rifiutare il primo avvio.
+        $errore = $null
+        for ($i = 0; $i -lt 3; $i++) {
+            if ($i) { Start-Sleep -Seconds 2 }
+            try { Start-Service -Name $s.Name -ErrorAction Stop; $errore = $null; break }
+            catch { $errore = $_.Exception; while ($errore.InnerException) { $errore = $errore.InnerException } }
+        }
+        if (-not $errore) { continue }
+        # Avvio manuale: Windows lo accende quando serve (e' il caso di
+        # Windows Update), quindi trovarlo spento e' normale.
+        if ($s.StartMode -eq 'Manual') {
+            $Ctx.Note(('Servizio {0} rimasto fermo ({1}): e'' ad avvio manuale, Windows lo accende quando serve' -f $s.Name, $errore.Message))
+        } else { $Ctx.Fail(('Riavvio di {0} non riuscito: {1}' -f $s.Name, $errore.Message)) }
     }
 }
 

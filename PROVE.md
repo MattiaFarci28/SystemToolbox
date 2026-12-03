@@ -23,7 +23,7 @@ Apri `Windows\Toolbox.bat` con doppio clic.
 |---|---|---|:---:|
 | W1 | Apri lo strumento | compare la richiesta UAC; se la rifiuti, lo strumento lo dice e si ferma | |
 | W2 | **Analisi completa** | la percentuale del disco è quella di Esplora risorse (clic destro su C: → Proprietà) | |
-| W3 | Seleziona **Crea punto di ripristino** → **Esegui**, poi rifallo subito | la prima volta "creato"; la seconda dice che ne esiste già uno nelle ultime 24 ore (non "creato") | |
+| W3 | Seleziona **Crea punto di ripristino** → **Esegui**, poi rifallo subito | la prima volta "creato"; la seconda resta verde e, nei dettagli, dice che vale quello creato prima, con data e ora | |
 | W4 | Seleziona 3-4 operazioni sicure → **Esegui** → subito **Interrompi** | finisce l'operazione in corso, poi si ferma e dice quante non sono state eseguite | |
 | W5 | Rilancia la stessa selezione e, durante il lavoro, chiudi la finestra con la X | chiede conferma; la finestra **non** si blocca; si chiude da sola appena finisce l'operazione in corso | |
 | W6 | Durante un'**analisi** guarda in basso a destra | **Esegui** è grigio e **Interrompi** non c'è | |

@@ -484,7 +484,8 @@ $script:TaskRegistry = @(
             $ctx.Fail('Niente liberato, e c''e'' un riavvio in sospeso: Windows puo'' aver rimandato la pulizia. Riavvia il PC e ripeti.')
             return
         }
-        $ctx.Note(('Archivio componenti compattato: {0} liberati' -f (Format-Bytes ([math]::Max(0,$lib)))))
+        if ($lib -gt 0) { $ctx.Note(('Archivio componenti compattato: {0} liberati' -f (Format-Bytes $lib))) }
+        else { $ctx.Note('Niente da liberare: DISM e'' terminato senza errori e lo spazio non e'' cambiato') }
     }
 },
 @{
