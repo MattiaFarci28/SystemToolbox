@@ -36,6 +36,7 @@ Apri `Windows\Toolbox.bat` con doppio clic.
 | W13 | Scheda **Spazio** → **Misura di nuovo** | in meno di quattro minuti mostra che cosa occupa il disco; premendo un file grande si apre la sua cartella | |
 | W14 | Stacca l'alimentatore con il monitor aperto (solo portatili) | la batteria passa a "in uso" e dopo poco compare quanto dura | |
 | W15 | Stringi la finestra al minimo, poi trascina il divisorio | niente testi tagliati o fuori dal bordo | |
+| W16 | Da amministratore: **Monitor risorse** → accendi **Registra da quando entri in Windows**. Esci da Windows e rientra, aspetta qualche minuto, poi apri il programma | nessuna finestra all'accesso; il grafico è intitolato "Dalle" con l'ora d'ingresso e parte da lì; spegnendolo l'attività sparisce da Utilità di pianificazione | |
 
 ---
 

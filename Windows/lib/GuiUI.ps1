@@ -1474,6 +1474,7 @@ function Invoke-AzioneGui {
         'pausa'     { $s.MonPausa = -not $s.MonPausa; Update-PiedeGui }
         'risorsa'   { $s.MonRisorsa = $par; $s.MonScelta = $true; $s.MonAperti.Clear(); Update-CentroMonitor }
         'periodo'   { $s.MonPeriodo = $par; $s.MonAperti.Clear(); Update-CentroMonitor }
+        'registro'  { Switch-RegistratoreGui }
         'chi'       {
             $p = @($s.MonClassifica)[[int]$par]
             if ($p) { if ($s.MonAperti.ContainsKey($p.Processo)) { $s.MonAperti.Remove($p.Processo) } else { $s.MonAperti[$p.Processo] = $true }; Update-CentroMonitor }
@@ -1710,6 +1711,7 @@ function New-FinestraGui {
     $s.MonStoria = New-Object System.Collections.ArrayList
     $s.MonRisorsa = 'Cpu'; $s.MonScelta = $false; $s.MonPeriodo = ''; $s.MonAperti = @{}; $s.MonClassifica = @(); $s.MonPezzi = $null; $s.MonLatoXaml = ''
     $s.StatoSistema = $null; $s.StatoLavoro = $null
+    $s.MonAltezze = @{}; $s.Registratore = $null; $s.RegPunti = $null; $s.RegLetto = [datetime]::MinValue; $s.MonPunti = $null
 
     foreach ($nome in @('ImgLogo','BtnMonitor','BtnAvvio','BtnLog','IcoAdmin','TxtAdmin','Corpo','ColSinistra','Divisorio','BtnConsigliata','BtnNessuna',
                         'TxtCerca','TxtCercaVuoto','ElencoScorri','PanelTask','Sch_inizio','Sch_operazioni','Sch_analisi','Sch_spazio','Sch_testo',

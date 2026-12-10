@@ -99,6 +99,8 @@ function Start-MonitorGui {
     if (-not $s.MonLavoro) { $s.MonLavoro = Start-RunspaceGui $script:CodiceMonitor }
     # Lo stato del sistema costa di piu': si legge solo se si guarda.
     if (-not $s.Monitor) { return }
+    $s.Registratore = Get-Registratore -Radice $s.Radice
+    $s.RegLetto = [datetime]::MinValue
     $vecchio = (-not $s.StatoSistema -or ((Get-Date) - $s.StatoSistema.Ora).TotalMinutes -gt 10)
     if ($vecchio -and -not $s.StatoLavoro) { $s.StatoLavoro = Start-RunspaceGui $script:CodiceStato }
 }
@@ -145,11 +147,39 @@ function Limit-StoriaMonitor {
 
 # I minuti mostrati nei grafici: crescono con la storia raccolta.
 function Get-MinutiMonitor {
-    $st = $script:Sync.MonStoria
-    if ($st.Count -lt 2) { return 2 }
+    $st = $script:Sync.MonPunti
+    if (-not $st -or $st.Count -lt 2) { return 2 }
     $m = ($st[$st.Count - 1].Ora - $st[0].Ora).TotalMinutes
     foreach ($k in @(2, 4, 10, 20, 30)) { if ($m -le $k * 1.02) { return $k } }
-    return 30
+    # Oltre la mezz'ora (registratore) a mezz'ore intere, fino a un giorno.
+    return [math]::Min(1440, 30 * [math]::Ceiling($m / 30))
+}
+
+# Le scritte sotto il grafico: oltre la mezz'ora, l'ora del giorno.
+function Format-AsseMonitor {
+    param([double]$Minuti, [double]$Finestra, [datetime]$Ora)
+    if ($Finestra -gt 30) { return ('{0:HH:mm}' -f $Ora.AddMinutes(-$Minuti)) }
+    return (Format-Conta $Minuti 'minuto fa' 'minuti fa')
+}
+
+# I punti dei grafici: prima quelli del registratore, se e' acceso,
+# poi le letture fatte da quando la finestra e' aperta. Il file si
+# rilegge ogni cinque minuti: il resto lo coprono le letture nuove.
+function Update-PuntiMonitor {
+    $s = $script:Sync
+    $st = $s.MonStoria
+    if ($s.Registratore -and $s.Registratore.Acceso -and ((Get-Date) - $s.RegLetto).TotalMinutes -ge 5) {
+        $s.RegLetto = Get-Date
+        $nuovi = Import-Registro -File (Join-Path $s.Radice 'logs\risorse.csv')
+        if ($nuovi.Count -gt 0) { $s.RegPunti = $nuovi }
+    }
+    $p = New-Object System.Collections.ArrayList
+    if ($st.Count -gt 0 -and $s.RegPunti) {
+        $limite = $st[0].Ora.AddSeconds(-20)
+        foreach ($r in $s.RegPunti) { if ($r.Ora -lt $limite) { [void]$p.Add($r) } else { break } }
+    }
+    $p.AddRange($st)
+    $s.MonPunti = $p
 }
 
 function Show-ErroreMonitor {
@@ -189,10 +219,11 @@ function New-CentroMonitor {
               '<TextBlock x:Name="T_' + $r + '_tot" FontSize="12" Foreground="@TESTO3@" TextTrimming="CharacterEllipsis" ToolTip="Da quando il PC &#xE8; acceso"/><Canvas x:Name="T_' + $r + '_tela" Height="24" Margin="0,7,0,0" ClipToBounds="True"><Polygon x:Name="T_' + $r + '_area" Fill="@ACCENTOT@" Opacity="0.13"/><Polyline x:Name="T_' + $r + '_linea" Stroke="@ACCENTOT@" StrokeThickness="2" StrokeLineJoin="Round"/></Canvas></StackPanel></Button></Border>'
         $i++
     }
-    $x += '</UniformGrid></Border><DockPanel Margin="0,0,0,8">' + (Get-PulsanteXaml 'Apri Gestione attivita''' 'apriuri:taskmgr.exe' '' 'DockPanel.Dock="Right" Margin="16,0,0,0"') +
+    $x += '</UniformGrid></Border><DockPanel x:Name="C_testa" Margin="0,0,0,8">' + (Get-PulsanteXaml 'Apri Gestione attivita''' 'apriuri:taskmgr.exe' '' 'DockPanel.Dock="Right" Margin="16,0,0,0"') +
           '<Border x:Name="C_periodo" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" BorderBrush="@BORDO2@" BorderThickness="1" CornerRadius="4" Padding="2"><StackPanel Orientation="Horizontal">' +
           '<RadioButton x:Name="P_acceso" Tag="periodo:acceso" Style="{DynamicResource Scelta}" Content="Dall''accensione"/><RadioButton x:Name="P_adesso" Tag="periodo:adesso" Style="{DynamicResource Scelta}" Content="Adesso"/></StackPanel></Border>' +
           '<StackPanel><TextBlock x:Name="C_titolo" Style="{DynamicResource H3}"/><TextBlock x:Name="C_sotto" Style="{DynamicResource Sub}" Margin="0,2,0,0"/></StackPanel></DockPanel>'
+    $x += '<StackPanel x:Name="Lista">'
     $colonne = '<Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="{0}_col" Width="170"/><ColumnDefinition Width="112"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions>'
     for ($k = 0; $k -lt $script:RigheMonitor; $k++) {
         $n = "R$k"
@@ -204,11 +235,13 @@ function New-CentroMonitor {
               '<StackPanel x:Name="' + $n + '_det" Margin="4,0,4,12" Visibility="Collapsed"><TextBlock x:Name="' + $n + '_spiega" Style="{DynamicResource Sub}"/><TextBlock x:Name="' + $n + '_aiuto" Style="{DynamicResource Sub}" Margin="0,5,0,0"/><TextBlock x:Name="' + $n + '_tecnico" Style="{DynamicResource Min}" Margin="0,5,0,0"/></StackPanel></StackPanel></Border>'
     }
     $x += '<Border x:Name="Resto" BorderBrush="@BORDO@" BorderThickness="0,1,0,0" Padding="4,8" Visibility="Collapsed"><DockPanel><TextBlock x:Name="Resto_val" DockPanel.Dock="Right" Margin="0,0,22,0"/><TextBlock x:Name="Resto_nome" Foreground="@TESTO2@" TextTrimming="CharacterEllipsis"/></DockPanel></Border>' +
-          '<TextBlock x:Name="C_vuoto" Style="{DynamicResource Sub}" Margin="4,8" Visibility="Collapsed"/>' +
+          '<TextBlock x:Name="C_vuoto" Style="{DynamicResource Sub}" Margin="4,8" Visibility="Collapsed"/></StackPanel>' +
           '<TextBlock Style="{DynamicResource H3}" x:Name="G_titolo" Margin="0,20,0,2"/><TextBlock x:Name="G_frase" Style="{DynamicResource Sub}" Margin="0,0,0,12"/>' +
           '<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="G_due" Width="0"/></Grid.ColumnDefinitions>' +
           '<StackPanel><TextBlock x:Name="G1_nome" FontSize="12" Foreground="@TESTO2@" Margin="0,0,0,8" Visibility="Collapsed"/>' + (Get-GraficoXaml 'G1') + '</StackPanel>' +
-          '<StackPanel Grid.Column="1" Margin="20,0,0,0"><TextBlock x:Name="G2_nome" FontSize="12" Foreground="@TESTO2@" Margin="0,0,0,8"/>' + (Get-GraficoXaml 'G2') + '</StackPanel></Grid></StackPanel>'
+          '<StackPanel Grid.Column="1" Margin="20,0,0,0"><TextBlock x:Name="G2_nome" FontSize="12" Foreground="@TESTO2@" Margin="0,0,0,8"/>' + (Get-GraficoXaml 'G2') + '</StackPanel></Grid>' +
+          '<StackPanel Margin="0,18,0,0"><CheckBox x:Name="G_reg" Tag="registro" Style="{DynamicResource Interruttore}" HorizontalAlignment="Left" Content="Registra da quando entri in Windows"/>' +
+          '<TextBlock x:Name="G_reg_testo" Style="{DynamicResource Sub}" Margin="47,3,0,0"/></StackPanel></StackPanel>'
 
     $s.MonPezzi = ConvertFrom-XamlGui $x
     $s.MonCentro.Content = $s.MonPezzi
@@ -219,6 +252,39 @@ function New-CentroMonitor {
         $t.Add_MouseLeave({ param($m, $e) Show-LetturaGrafico -Grafico ([string]$m.Tag) -X -1 })
         $t.Add_SizeChanged({ Update-GraficiMonitor })
     }
+    Update-RegistratoreGui
+}
+
+function Update-RegistratoreGui {
+    $s = $script:Sync
+    if (-not $s.MonPezzi) { return }
+    $r = $s.Registratore
+    if (-not $r) { $r = @{ Acceso = $false; Spostato = $false; Admin = $false } }
+    $chk = $s.MonPezzi.FindName('G_reg')
+    $chk.IsChecked = [bool]$r.Acceso
+    $chk.IsEnabled = [bool]$r.Admin
+    $t = $(if (-not $r.Acceso) { 'Spento: il grafico parte da quando apri il programma. Acceso, annota processore, memoria, disco e rete ogni 30 secondi da quando entri in Windows, anche a programma chiuso. Pesa meno dello 0,1% del processore e circa 100 MB di memoria.' }
+           elseif ($r.Spostato) { 'Non registra: il programma e'' stato spostato in un''altra cartella. Spegnilo e riaccendilo.' }
+           else { 'Acceso: annota ogni 30 secondi da quando entri in Windows, anche a programma chiuso. Le letture restano su questo PC e si cancellano quando lo spegni.' })
+    if (-not $r.Admin) { $t += ' Per {0} apri il programma come amministratore.' -f $(if ($r.Acceso) { 'spegnerlo' } else { 'accenderlo' }) }
+    $s.MonPezzi.FindName('G_reg_testo').Text = ConvertTo-Accenti $t
+}
+
+# Accende o spegne il registratore (Utilita' di pianificazione).
+function Switch-RegistratoreGui {
+    $s = $script:Sync
+    $era = [bool]($s.Registratore -and $s.Registratore.Acceso)
+    try {
+        if ($era) { Disable-Registratore -Radice $s.Radice } else { Enable-Registratore -Radice $s.Radice }
+        Write-Log ('Registratore delle risorse ' + $(if ($era) { 'spento' } else { 'acceso' })) 'INFO'
+    } catch {
+        Write-Log ('Registratore: ' + $_.Exception.Message) 'WARN'
+        $null = Show-MessaggioGui -Icona Warning -Testo (ConvertTo-Accenti ('Non sono riuscito a {0} il registratore: {1}' -f $(if ($era) { 'spegnere' } else { 'accendere' }), $_.Exception.Message))
+    }
+    $s.Registratore = Get-Registratore -Radice $s.Radice
+    $s.RegPunti = $null; $s.RegLetto = [datetime]::MinValue
+    Update-RegistratoreGui
+    Update-CentroMonitor
 }
 
 # ------------------------------------------------------------
@@ -276,7 +342,7 @@ function Get-TettoMonitor {
     param([string]$Campo)
     if ($Campo -notin @('Giu','Su')) { return 100.0 }
     $m = 0.0
-    foreach ($c in $script:Sync.MonStoria) { if ($c[$Campo] -gt $m) { $m = $c[$Campo] } }
+    foreach ($c in $script:Sync.MonPunti) { if ($c[$Campo] -gt $m) { $m = $c[$Campo] } }
     foreach ($t in @(0.1, 0.2, 0.5, 1, 2, 4, 6, 10, 20, 40, 60, 100, 150, 200, 300, 500, 1000, 2500, 5000)) { if ($t * 1e6 -ge $m * 1.05) { return $t * 1e6 } }
     return $m
 }
@@ -284,14 +350,31 @@ function Get-TettoMonitor {
 function Set-LineaMonitor {
     param($Linea, $Area, [string]$Campo, [double]$L, [double]$A, [double]$Tetto)
     if ($L -lt 10) { return }
-    $st = $script:Sync.MonStoria
+    $st = $script:Sync.MonPunti
     $ora = $st[$st.Count - 1].Ora
     $finestra = 60.0 * (Get-MinutiMonitor)
+    # Con ore di storia le letture sono migliaia: un punto per pixel,
+    # il piu' alto, cosi' i picchi restano. L'ultima lettura sempre.
+    # Un buco di letture e' il PC in sospensione: la linea scende a zero.
     $p = New-Object System.Windows.Media.PointCollection
-    foreach ($c in $st) {
+    $colonna = -1; $prima = $null
+    for ($i = 0; $i -lt $st.Count; $i++) {
+        $c = $st[$i]
         if ($null -eq $c[$Campo]) { continue }
         $x = $L * (1 - ($ora - $c.Ora).TotalSeconds / $finestra)
         $y = $A - 1 - [math]::Min(1.0, [double]$c[$Campo] / $Tetto) * ($A - 2)
+        if ($prima -and ($c.Ora - $prima).TotalSeconds -gt 120 -and $p.Count -gt 0) {
+            $p.Add((New-Object System.Windows.Point($p[$p.Count - 1].X, ($A - 1))))
+            $p.Add((New-Object System.Windows.Point($x, ($A - 1))))
+            $colonna = -1
+        }
+        $prima = $c.Ora
+        if ([math]::Floor($x) -eq $colonna -and $i -lt $st.Count - 1) {
+            $u = $p[$p.Count - 1]
+            if ($y -lt $u.Y) { $p[$p.Count - 1] = New-Object System.Windows.Point($u.X, $y) }
+            continue
+        }
+        $colonna = [math]::Floor($x)
         $p.Add((New-Object System.Windows.Point($x, $y)))
     }
     $Linea.Points = $p
@@ -307,6 +390,7 @@ function Set-LineaMonitor {
 function Update-GraficiMonitor {
     $s = $script:Sync
     if (-not $s.MonPezzi -or $s.MonStoria.Count -eq 0) { return }
+    if (-not $s.MonPunti) { Update-PuntiMonitor }
     $f = { param($N) $s.MonPezzi.FindName($N) }
     $campi = @(Get-CampoMonitor $s.MonRisorsa)
     if ($s.MonRisorsa -eq 'Rete') { $campi += 'Su' }
@@ -320,8 +404,9 @@ function Update-GraficiMonitor {
         (& $f "${g}_max").Text  = Format-ValoreMonitor $ris $tetto
         (& $f "${g}_meta").Text = Format-ValoreMonitor $ris ($tetto / 2)
         $min = Get-MinutiMonitor
-        (& $f "${g}_da").Text    = "$min minuti fa"
-        (& $f "${g}_mezzo").Text = Format-Conta ($min / 2) 'minuto fa' 'minuti fa'
+        $ora = $s.MonPunti[$s.MonPunti.Count - 1].Ora
+        (& $f "${g}_da").Text    = Format-AsseMonitor $min $min $ora
+        (& $f "${g}_mezzo").Text = Format-AsseMonitor ($min / 2) $min $ora
         $punto = & $f "${g}_punto"
         if ($linea.Points.Count -gt 0) {
             $u = $linea.Points[$linea.Points.Count - 1]
@@ -336,20 +421,21 @@ function Show-LetturaGrafico {
     param([string]$Grafico, [double]$X)
     $s = $script:Sync
     if (-not $s.MonPezzi -or $s.MonStoria.Count -eq 0) { return }
+    if (-not $s.MonPunti) { Update-PuntiMonitor }
     $filo = $s.MonPezzi.FindName($Grafico + '_filo'); $lett = $s.MonPezzi.FindName($Grafico + '_lett')
     $l = $s.MonPezzi.FindName($Grafico + '_tela').ActualWidth
     if ($X -lt 0 -or $l -lt 10) { $filo.Visibility = 'Hidden'; $lett.Visibility = 'Hidden'; return }
     $campo = $(if ($Grafico -eq 'G2') { 'Su' } else { Get-CampoMonitor $s.MonRisorsa })
-    $ora = $s.MonStoria[$s.MonStoria.Count - 1].Ora
+    $ora = $s.MonPunti[$s.MonPunti.Count - 1].Ora
     $finestra = 60.0 * (Get-MinutiMonitor)
     $cerca = (1 - $X / $l) * $finestra
     $vicino = $null; $dist = 1e9
-    foreach ($c in $s.MonStoria) { $d = [math]::Abs(($ora - $c.Ora).TotalSeconds - $cerca); if ($d -lt $dist) { $dist = $d; $vicino = $c } }
-    if ($dist -gt 20) { $filo.Visibility = 'Hidden'; $lett.Visibility = 'Hidden'; return }
+    foreach ($c in $s.MonPunti) { $d = [math]::Abs(($ora - $c.Ora).TotalSeconds - $cerca); if ($d -lt $dist) { $dist = $d; $vicino = $c } }
+    if ($dist -gt [math]::Max(20, 3 * $finestra / $l)) { $filo.Visibility = 'Hidden'; $lett.Visibility = 'Hidden'; return }
     $fa = [int]($ora - $vicino.Ora).TotalSeconds
     $px = $l * (1 - $fa / $finestra)
     $ris = $(if ($campo -in @('Giu','Su')) { 'Rete' } else { $campo })
-    $s.MonPezzi.FindName($Grafico + '_testo').Text = '{0}: {1}' -f $(if ($fa -le 0) { 'adesso' } elseif ($fa -lt 120) { "$fa secondi fa" } else { '{0} minuti fa' -f [int][math]::Round($fa / 60) }), (Format-ValoreMonitor $ris $vicino[$campo])
+    $s.MonPezzi.FindName($Grafico + '_testo').Text = '{0}: {1}' -f $(if ($fa -le 0) { 'adesso' } elseif ($fa -lt 120) { "$fa secondi fa" } elseif ($fa -lt 3600) { '{0} minuti fa' -f [int][math]::Round($fa / 60) } else { 'alle {0:HH:mm}' -f $vicino.Ora }), (Format-ValoreMonitor $ris $vicino[$campo])
     $lett.Measure((New-Object System.Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
     [System.Windows.Controls.Canvas]::SetLeft($filo, $px)
     [System.Windows.Controls.Canvas]::SetTop($lett, 4)
@@ -361,6 +447,7 @@ function Update-CentroMonitor {
     $s = $script:Sync
     if (-not $s.MonPezzi) { New-CentroMonitor }
     if ($s.MonStoria.Count -eq 0) { return }
+    Update-PuntiMonitor
     $f = { param($N) $s.MonPezzi.FindName($N) }
     $c = $s.MonStoria[$s.MonStoria.Count - 1]
     $desc = $(if ($c.Descrizioni) { $c.Descrizioni } else { @{} })
@@ -466,7 +553,10 @@ function Update-CentroMonitor {
     (& $f 'Resto_val').Text = Format-ValoreMonitor $voce ([math]::Max(0.0, $tot - $somma)) -Programma
 
     # --- grafici ---
-    (& $f 'G_titolo').Text = 'Ultimi {0} minuti' -f (Get-MinutiMonitor)
+    $primo = $s.MonPunti[0]
+    (& $f 'G_titolo').Text = $(if (-not $primo.Registrato) { 'Ultimi {0} minuti' -f (Get-MinutiMonitor) }
+                               elseif ($primo.Ora.Date -eq (Get-Date).Date) { 'Dalle {0:HH:mm}' -f $primo.Ora }
+                               else { 'Dal {0:dd/MM} alle {0:HH:mm}' -f $primo.Ora })
     (& $f 'G_frase').Text = ConvertTo-Accenti $(if ($r -in @('Ram','Disco')) { $info.Frase } else { '' })
     (& $f 'G_frase').Visibility = $(if ($r -in @('Ram','Disco')) { 'Visible' } else { 'Collapsed' })
     $rete = ($r -eq 'Rete')
@@ -475,6 +565,27 @@ function Update-CentroMonitor {
     (& $f 'G1_nome').Text = 'Ricevuti: ' + (Format-ValoreMonitor 'Rete' $c.Giu)
     (& $f 'G2_nome').Text = 'Inviati: ' + (Format-ValoreMonitor 'Rete' $c.Su)
     Update-GraficiMonitor
+    $vista = '{0}|{1}|{2}|{3:N0}' -f $s.MonRisorsa, $periodo, (@($s.MonAperti.Keys) -join ','), $s.MonPezzi.ActualWidth
+    $parti = @{}; foreach ($n in @('V','C_testa','Lista')) { $parti[$n] = & $f $n }
+    Lock-AltezzeMonitor -Elementi $parti -Vista $vista -Chiave 'Centro' -Radice $s.MonPezzi
+}
+
+# ------------------------------------------------------------
+#   Pagina ferma
+#   Un testo che passa da tre righe a due, o una riga dell'elenco
+#   che sparisce, farebbe saltare su e giu' tutto cio' che sta
+#   sotto. Le parti quindi non si accorciano piu' finche' non
+#   cambia cio' che si guarda (risorsa, periodo, righe aperte,
+#   larghezza): crescono solo quando il contenuto non ci sta.
+# ------------------------------------------------------------
+function Lock-AltezzeMonitor {
+    param([hashtable]$Elementi, [string]$Vista, [string]$Chiave, $Radice)
+    $s = $script:Sync
+    $m = $s.MonAltezze[$Chiave]
+    if (-not $m -or $m.Vista -ne $Vista) { $m = @{ Vista = $Vista; Alte = @{} }; $s.MonAltezze[$Chiave] = $m }
+    foreach ($k in $Elementi.Keys) { $Elementi[$k].MinHeight = $(if ($m.Alte.ContainsKey($k)) { $m.Alte[$k] } else { 0 }) }
+    $Radice.UpdateLayout()
+    foreach ($k in $Elementi.Keys) { $m.Alte[$k] = $Elementi[$k].ActualHeight }
 }
 
 # ------------------------------------------------------------
@@ -556,5 +667,10 @@ function Update-LatoMonitor {
     $x = Get-LatoMonitorXaml -C $s.MonStoria[$s.MonStoria.Count - 1] -StatoSistema $s.StatoSistema
     if ($x -eq $s.MonLatoXaml) { return }
     $s.MonLatoXaml = $x
-    $s.MonLato.Content = ConvertFrom-XamlGui $x
+    $radice = ConvertFrom-XamlGui $x
+    $s.MonLato.Content = $radice
+    # Ogni sezione si riconosce dal titolo (la batteria puo' mancare).
+    $parti = @{}
+    foreach ($sez in $radice.Children) { if ($sez -is [System.Windows.Controls.Panel] -and $sez.Children.Count -and $sez.Children[0] -is [System.Windows.Controls.TextBlock]) { $parti[$sez.Children[0].Text] = $sez } }
+    Lock-AltezzeMonitor -Elementi $parti -Vista ('{0:N0}' -f $s.MonLato.ActualWidth) -Chiave 'Lato' -Radice $radice
 }

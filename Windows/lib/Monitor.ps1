@@ -187,7 +187,7 @@ function New-StatoMonitor {
 }
 
 function Read-Monitor {
-    param([Parameter(Mandatory=$true)][hashtable]$Stato, [switch]$ConConnessioni)
+    param([Parameter(Mandatory=$true)][hashtable]$Stato, [switch]$ConConnessioni, [switch]$SenzaPing)
     $cim = @{ CimSession = $Stato.Sessione; ErrorAction = 'SilentlyContinue' }
     $Stato.Giro++
 
@@ -255,7 +255,8 @@ function Read-Monitor {
     }
     $Stato.Rete = $scheda
     # Quanto ci mette a rispondere Internet: una richiesta ogni cinque letture.
-    if (($Stato.Giro % 5) -eq 1 -or $Stato.PingPersi -eq 1) {
+    # Il registratore non la fa: niente traffico in sottofondo.
+    if (-not $SenzaPing -and (($Stato.Giro % 5) -eq 1 -or $Stato.PingPersi -eq 1)) {
         $nuovo = $null
         if ($scheda) {
             $ping = New-Object System.Net.NetworkInformation.Ping
@@ -454,4 +455,123 @@ function Get-StatoSistema {
     $bat = Get-SysBattery
     if ($bat) { $salute = $bat.SalutePct }
     return @{ Voci = $voci.ToArray(); SaluteBatteria = $salute; Ora = Get-Date }
+}
+
+# ============================================================
+#   REGISTRATORE
+#   Windows non conserva una storia delle letture: per un grafico
+#   che parta dall'ingresso in Windows serve Registra.ps1, avviato
+#   da Utilita' di pianificazione. Parte senza finestre e anche a
+#   programma chiuso perche' gira "che l'utente sia connesso o no"
+#   (S4U), cosa che richiede i permessi di amministratore.
+#   https://learn.microsoft.com/windows/win32/taskschd/security-contexts-for-running-tasks
+#   L'attivita' si descrive in XML, lo schema di Utilita' di
+#   pianificazione: StopExisting (a ogni nuovo accesso si ricomincia)
+#   esiste solo li', New-ScheduledTaskSettingsSet non lo accetta.
+#   PT0S: nessun limite alla durata.
+#   https://learn.microsoft.com/windows/win32/taskschd/taskschedulerschema-multipleinstancespolicy-settingstype-element
+#   https://learn.microsoft.com/windows/win32/taskschd/tasksettings-executiontimelimit
+# ============================================================
+$script:NomeRegistratore = 'System Toolbox - registro delle risorse'
+$script:CampiRegistro = @('Cpu','Ram','Disco','Giu','Su','Gpu')
+
+# Una riga per lettura: ora e numeri, separati da punto e virgola.
+function Format-RigaRegistro {
+    param($C)
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    $v = foreach ($k in $script:CampiRegistro) { if ($null -eq $C[$k]) { '' } else { ([double]$C[$k]).ToString('0.##', $inv) } }
+    return ($C.Ora.ToString('yyyy-MM-ddTHH:mm:ss', $inv) + ';' + ($v -join ';'))
+}
+
+# Le letture dal file, dalla piu' vecchia. Righe a meta' (il
+# registratore puo' scrivere proprio mentre si legge) si saltano.
+function Import-Registro {
+    param([string]$File, [datetime]$Da = [datetime]::MinValue)
+    $p = New-Object System.Collections.ArrayList
+    $testo = ''
+    try {
+        $f = New-Object System.IO.FileStream($File, 'Open', 'Read', ([System.IO.FileShare]'ReadWrite, Delete'))
+        try { $testo = (New-Object System.IO.StreamReader($f)).ReadToEnd() } finally { $f.Dispose() }
+    } catch { return ,$p }
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    foreach ($riga in ($testo -split "`r?`n")) {
+        $x = $riga -split ';'
+        if ($x.Count -ne 7) { continue }
+        $ora = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($x[0], 'yyyy-MM-ddTHH:mm:ss', $inv, 'None', [ref]$ora) -or $ora -lt $Da) { continue }
+        $c = @{ Ora = $ora; Registrato = $true }
+        $buona = $true
+        for ($i = 0; $i -lt 6; $i++) {
+            $n = 0.0
+            if ($x[$i + 1] -eq '') { $c[$script:CampiRegistro[$i]] = $null }
+            elseif ([double]::TryParse($x[$i + 1], 'Float', $inv, [ref]$n)) { $c[$script:CampiRegistro[$i]] = $n }
+            else { $buona = $false }
+        }
+        if ($buona) { [void]$p.Add($c) }
+    }
+    return ,$p
+}
+
+# Al massimo le ultime 24 ore.
+function Limit-Registro {
+    param([string]$File)
+    $righe = @(Import-Registro -File $File -Da (Get-Date).AddHours(-24) | ForEach-Object { Format-RigaRegistro $_ })
+    $tmp = $File + '.tmp'
+    [System.IO.File]::WriteAllLines($tmp, [string[]]$righe)
+    Move-Item -LiteralPath $tmp -Destination $File -Force
+}
+
+# Acceso o spento, letto con l'oggetto Schedule.Service: risponde in
+# pochi millisecondi, i cmdlet ScheduledTasks in un secondo.
+function Get-Registratore {
+    param([string]$Radice)
+    $r = @{ Acceso = $false; Spostato = $false; Admin = [bool](Test-Admin) }
+    try {
+        $sv = New-Object -ComObject Schedule.Service
+        $sv.Connect()
+        $t = $sv.GetFolder('\').GetTask($script:NomeRegistratore)
+        $r.Acceso = $true
+        $r.Spostato = ([string]$t.Definition.Actions.Item(1).Arguments -notlike ('*"' + (Join-Path $Radice 'Registra.ps1') + '"*'))
+    } catch {
+        # Accesso negato: c'e', ma l'ha creata l'amministratore.
+        if ($_.Exception.HResult -eq -2147024891 -or $_.Exception.InnerException.HResult -eq -2147024891) { $r.Acceso = $true }
+    }
+    return $r
+}
+
+function Get-XmlRegistratore {
+    param([Parameter(Mandatory=$true)][string]$Radice, [string]$Utente = [Security.Principal.WindowsIdentity]::GetCurrent().Name)
+    $e = { param($T) [Security.SecurityElement]::Escape([string]$T) }
+    return @"
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Annota ogni 30 secondi quanto lavorano processore, memoria, disco e rete, per il grafico del monitor di System Toolbox. Si spegne dalla scheda Monitor.</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>$(& $e $Utente)</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>$(& $e $Utente)</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>StopExisting</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>$(& $e (Join-Path $PSHOME 'powershell.exe'))</Command><Arguments>$(& $e ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $Radice 'Registra.ps1')))</Arguments></Exec></Actions>
+</Task>
+"@
+}
+
+function Enable-Registratore {
+    param([Parameter(Mandatory=$true)][string]$Radice)
+    $null = Register-ScheduledTask -TaskName $script:NomeRegistratore -Xml (Get-XmlRegistratore -Radice $Radice) -Force -ErrorAction Stop
+    Start-ScheduledTask -TaskName $script:NomeRegistratore -ErrorAction Stop
+}
+
+function Disable-Registratore {
+    param([Parameter(Mandatory=$true)][string]$Radice)
+    Stop-ScheduledTask -TaskName $script:NomeRegistratore -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $script:NomeRegistratore -Confirm:$false -ErrorAction Stop
+    $file = Join-Path $Radice 'logs\risorse.csv'
+    for ($i = 0; $i -lt 3 -and (Test-Path -LiteralPath $file); $i++) {
+        if ($i) { Start-Sleep -Seconds 1 }
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
 }

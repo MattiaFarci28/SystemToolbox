@@ -7,7 +7,7 @@
 #   nemmeno lo spazio del disco.
 # ============================================================
 
-$script:NomiScene = @('inizio','scelta','corsa','fine','errori','simulazione','analisi','analisi-corsa','diagnosi','spazio','spazio-aperto','testo','monitor','monitor-tranquillo','monitor-disco','monitor-lungo','monitor-rete','conferma','conferma-lunga')
+$script:NomiScene = @('inizio','scelta','corsa','fine','errori','simulazione','analisi','analisi-corsa','diagnosi','spazio','spazio-aperto','testo','monitor','monitor-tranquillo','monitor-disco','monitor-lungo','monitor-registro','monitor-rete','conferma','conferma-lunga')
 
 # Il disco delle scene: sempre lo stesso, su qualunque PC.
 function Get-DiscoOra { return @{ Totale = [long]476GB; Liberi = [long]78GB; Usati = [long]398GB } }
@@ -186,6 +186,17 @@ function New-Scena {
         }
         'monitor*'     {
             $s.Monitor = $true
+            # Registratore acceso da sei ore, con una pausa di un'ora a meta'.
+            if ($Nome -eq 'monitor-registro') {
+                $s.Registratore = @{ Acceso = $true; Spostato = $false; Admin = $true }; $s.RegLetto = Get-Date
+                $s.RegPunti = New-Object System.Collections.ArrayList
+                $inizio = (Get-Date).AddHours(-6)
+                for ($k = 0; $k -lt 715; $k++) {
+                    if ($k -ge 300 -and $k -lt 420) { continue }
+                    $cpu = 8 + 6 * [math]::Sin($k / 9.0) + $(if (($k % 97) -lt 6) { 55 } else { 0 })
+                    [void]$s.RegPunti.Add(@{ Ora = $inizio.AddSeconds(30 * $k); Cpu = $cpu; Ram = 55 + 10 * [math]::Sin($k / 80.0); Disco = ($k * 13) % 30; Giu = 2e5 * (($k * 7) % 11); Su = 4e4 * (($k * 5) % 7); Gpu = 3.0; Registrato = $true })
+                }
+            }
             New-CentroMonitor
             $caso = switch ($Nome) { 'monitor' { 'memoria' } 'monitor-rete' { 'rete' } default { 'tranquillo' } }
             $letture = @(Get-StoriaEsempio -Caso $caso)

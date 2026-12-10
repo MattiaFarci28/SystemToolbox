@@ -88,6 +88,25 @@ $n = 0
 if (Test-Path -LiteralPath $report) { $n = ([regex]::Matches((Get-Content -LiteralPath $report -Raw), '<h2>')).Count }
 if ($n -gt 5) { Ok ('report HTML con {0} sezioni' -f $n) } else { Ko 'report HTML vuoto o incompleto' }
 
+Titolo 'Registratore delle risorse'
+# Utilita' di pianificazione vera: si accende, si aspettano le
+# letture, si spegne. Se fosse gia' acceso non lo si tocca.
+if ((Get-Registratore -Radice $Radice).Acceso) { Ok 'gia'' acceso: non lo tocco' } else {
+    $file = Join-Path $Radice 'logs\risorse.csv'
+    try {
+        Enable-Registratore -Radice $Radice
+        $r = Get-Registratore -Radice $Radice
+        if ($r.Acceso -and -not $r.Spostato) { Ok 'attivita'' registrata' } else { Ko 'attivita'' non registrata' }
+        $scade = (Get-Date).AddSeconds(90)
+        while ((Import-Registro -File $file).Count -lt 2 -and (Get-Date) -lt $scade) { Start-Sleep -Seconds 2 }
+        $n = (Import-Registro -File $file).Count
+        if ($n -ge 2) { Ok ('letture registrate senza finestre: {0}' -f $n) }
+        else { Ko ('letture registrate in 90 secondi: {0}, ultimo esito {1}' -f $n, (Get-ScheduledTaskInfo -TaskName $script:NomeRegistratore).LastTaskResult) }
+    } catch { Ko ('accensione non riuscita: ' + $_.Exception.Message) }
+    try { Disable-Registratore -Radice $Radice } catch { Ko ('spegnimento non riuscito: ' + $_.Exception.Message) }
+    if (-not (Get-Registratore -Radice $Radice).Acceso -and -not (Test-Path -LiteralPath $file)) { Ok 'spento, letture cancellate' } else { Ko 'dopo lo spegnimento restano attivita'' o letture' }
+}
+
 Titolo 'Modalita'' automatica vera'
 $auto = Join-Path $env:TEMP 'tb_reale_auto.html'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Radice 'Toolbox.ps1') -Auto -NoElevate -Report $auto *> (Join-Path $env:TEMP 'tb_reale_auto.txt')

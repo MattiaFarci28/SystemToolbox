@@ -698,6 +698,35 @@ Check 'processore al limite da alcuni secondi' ('{0}|{1}' -f (Get-GiudizioMonito
 Check 'durate leggibili' ((3, 45, 60, 125, 119 | ForEach-Object { Format-Tempo $_ }) -join '; ') '5 minuti; 45 minuti; 1 ora; 2 ore e 5 minuti; 2 ore'
 
 # ------------------------------------------------------------
+Titolo 'Monitor: il registratore'
+$f = Join-Path $env:TEMP ('tb_risorse_{0}.csv' -f $PID)
+$c1 = @{ Ora = (Get-Date).Date.AddHours(9); Cpu = 12.5; Ram = 50; Disco = 0; Giu = 1234567.75; Su = 0.5; Gpu = $null }
+$c2 = $c1.Clone(); $c2.Ora = (Get-Date).AddHours(-30)
+Set-Content -LiteralPath $f -Encoding ASCII -Value @((Format-RigaRegistro $c2), (Format-RigaRegistro $c1), 'riga;rotta', '2026-12-03T10:00:00;1;2;3;4;5', '2026-12-03T10:00:00;1;x;3;4;5;6')
+$p = Import-Registro -File $f
+Check 'righe valide lette, rotte saltate' $p.Count 2
+Check 'numeri e valori assenti conservati' ('{0}|{1}|{2}|{3}' -f ($p[1].Cpu -eq 12.5), ($p[1].Giu -eq 1234567.75), ($null -eq $p[1].Gpu), $p[1].Registrato) 'True|True|True|True'
+Check 'solo le ultime 24 ore' (Import-Registro -File $f -Da (Get-Date).AddHours(-24)).Count 1
+Limit-Registro -File $f
+Check 'il file tiene al massimo 24 ore' (Import-Registro -File $f).Count 1
+Remove-Item -LiteralPath $f -Force
+Check 'file assente: nessuna lettura' (Import-Registro -File $f).Count 0
+# Il registratore vero, con letture ravvicinate su un file di prova.
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Radice 'Registra.ps1') -File $f -Secondi 1 -Letture 2
+$p = Import-Registro -File $f
+Check 'Registra.ps1 scrive letture leggibili' ('{0}|{1}' -f $p.Count, (@($p | Where-Object { $_.Cpu -ge 0 -and $_.Ram -gt 0 }).Count)) '2|2'
+Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+# L'attivita' si prova davvero solo su GitHub (Reale.ps1): qui si
+# controlla che la descrizione dica cio' che serve.
+$x = [xml](Get-XmlRegistratore -Radice 'C:\Prove & co' -Utente 'PC\prova')
+$imp = $x.Task.Settings
+Check 'attivita'': ricomincia a ogni accesso, senza limiti, anche a batteria' ('{0}|{1}|{2}|{3}' -f $imp.MultipleInstancesPolicy, $imp.ExecutionTimeLimit, $imp.DisallowStartIfOnBatteries, $imp.StopIfGoingOnBatteries) 'StopExisting|PT0S|false|false'
+Check 'attivita'': senza finestre, per il solo utente' ('{0}|{1}|{2}' -f $x.Task.Principals.Principal.LogonType, $x.Task.Principals.Principal.UserId, $x.Task.Triggers.LogonTrigger.UserId) 'S4U|PC\prova|PC\prova'
+Check 'attivita'': percorso con caratteri speciali' ($x.Task.Actions.Exec.Arguments -like '*-File "C:\Prove & co\Registra.ps1"') $true
+$ora = [datetime]'2026-12-03 18:00'
+Check 'scala del grafico' ('{0}; {1}; {2}; {3}' -f (Format-AsseMonitor 1 2 $ora), (Format-AsseMonitor 15 30 $ora), (Format-AsseMonitor 180 360 $ora), (Format-AsseMonitor 360 360 $ora)) '1 minuto fa; 15 minuti fa; 15:00; 12:00'
+
+# ------------------------------------------------------------
 Titolo 'Finestra: ogni scena, due temi, due misure'
 $logFin = Join-Path $env:TEMP ('tb_finestra_{0}.log' -f $PID)
 $radFin = Join-Path $env:TEMP ('tb_finestra_{0}' -f $PID)
@@ -834,6 +863,12 @@ try {
     Check 'monitor: un giudizio in parole' ($s.MonPezzi.FindName('V_titolo').Text.Length -gt 5 -and $s.MonPezzi.FindName('V_titolo').Text -notmatch 'Lettura') $true
     foreach ($r in $script:Risorse.Keys) { Invoke-AzioneGui "risorsa:$r" }
     Check 'monitor: si passa da una risorsa all''altra' $s.MonRisorsa 'Gpu'
+    # Un testo che si accorcia non deve far risalire la pagina.
+    $v = @{ V = $s.MonPezzi.FindName('V') }; $vt = $s.MonPezzi.FindName('V_testo')
+    $vt.Text = 'parola ' * 200; Lock-AltezzeMonitor -Elementi $v -Vista 'a' -Chiave 'Prova' -Radice $s.MonPezzi; $alta = $v.V.ActualHeight
+    $vt.Text = 'corto';         Lock-AltezzeMonitor -Elementi $v -Vista 'a' -Chiave 'Prova' -Radice $s.MonPezzi; $ferma = $v.V.ActualHeight
+    Lock-AltezzeMonitor -Elementi $v -Vista 'b' -Chiave 'Prova' -Radice $s.MonPezzi
+    Check 'monitor: la pagina non salta, si riadatta cambiando vista' ('{0}|{1}' -f ($alta -gt 60 -and $ferma -eq $alta), ($v.V.ActualHeight -lt $alta)) 'True|True'
     Invoke-AzioneGui 'monitor'
     Check 'monitor: chiudendo la schermata continua' ('{0}|{1}' -f ($null -ne $s.MonLavoro), $s.MonFerma) 'True|False'
     Stop-MonitorGui

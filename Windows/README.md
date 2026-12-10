@@ -70,6 +70,13 @@ Legge soltanto. Non chiude i programmi: per quello apre Gestione attività.
 - **Adesso** mostra chi sta lavorando in questo momento.
 - I grafici partono da quando apri System Toolbox e arrivano a mezz'ora: Windows non conserva
   l'andamento momento per momento. A schermata chiusa legge ogni 15 secondi.
+- **Registra da quando entri in Windows**, sotto i grafici, li fa partire dall'accesso a Windows, fino
+  a 24 ore. Spento all'inizio; per accenderlo o spegnerlo serve aprire il programma come amministratore.
+  Crea in Utilità di pianificazione l'attività *System Toolbox - registro delle risorse*, che all'accesso
+  avvia `Registra.ps1` senza finestre: annota processore, memoria, disco, rete e scheda grafica ogni
+  30 secondi in `logs\risorse.csv`, senza contattare Internet.
+  Misurato: 0,04% del processore e circa 100 MB di memoria. Spegnendolo l'attività e il file spariscono.
+  Se sposti la cartella del programma va spento e riacceso.
 
 Non può mostrare:
 
@@ -237,7 +244,7 @@ Copia `Toolbox.conf.esempio` in `Toolbox.conf`.
 powershell -ExecutionPolicy Bypass -File "test\Collaudo.ps1"
 ```
 
-218 controlli. Non toccano il sistema: usano cartelle e una chiave di registro di prova, poi rimosse.
+229 controlli. Non toccano il sistema: usano cartelle e una chiave di registro di prova, poi rimosse.
 Lo strumento è stato provato anche su un PC Windows reale.
 
 ## File
