@@ -248,7 +248,7 @@ Procedere?" \
     if [ "$serve_root" -eq 1 ] && [ "$TB_DRYRUN" -eq 0 ]; then
         if ! gui_chiedi_root; then
             gui_info "Privilegi non concessi: le operazioni che li richiedono
-non verranno eseguite.
+verranno saltate.
 
 Per eseguirle avvia l'interfaccia da un terminale
 (./toolbox-gui.sh), dove sudo puo' chiedere la password,

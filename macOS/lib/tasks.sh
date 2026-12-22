@@ -14,14 +14,15 @@
 #     id|nome|categoria|livello|stima_sec|root|riavvio|descrizione
 #
 #   livello: sicuro | avanzato | riavvio | sconsigliato
-#   root:    1 se l'operazione richiede privilegi
+#   root:    1 se l'operazione richiede privilegi, 2 se li usa
+#            quando ci sono (senza, fa solo la parte dell'utente)
 #   riavvio: 1 se ha effetto solo dopo il riavvio
 # ============================================================
 
 task_registry() {
 cat <<'FINE'
-clean_trash|Cestini (utente e sistema)|Pulizia|sicuro|20|1|0|Svuota il cestino del tuo utente e, con i privilegi, quelli degli altri utenti e dei volumi collegati.
-clean_crashreports|Crash report e diagnostica|Pulizia|sicuro|10|1|0|Rimuove i rapporti di arresto anomalo generati da app e sistema. Non tocca i log correnti.
+clean_trash|Cestini (utente e sistema)|Pulizia|sicuro|20|2|0|Svuota il cestino del tuo utente e, con i privilegi, quelli degli altri utenti e dei volumi collegati.
+clean_crashreports|Crash report e diagnostica|Pulizia|sicuro|10|2|0|Rimuove i rapporti di arresto anomalo generati da app e sistema. Non tocca i log correnti.
 clean_logs|Log delle applicazioni|Pulizia|sicuro|15|0|0|Svuota i log applicativi in Libreria/Logs. Non tocca il registro unificato di macOS, che e' la diagnostica utile.
 clean_browsercache|Cache dei browser|Pulizia|sicuro|40|0|0|Solo cache di Safari, Chrome, Firefox, Brave ed Edge. NON tocca cronologia, cookie, password o preferiti. I browser vanno chiusi.
 clean_quicklook|Cache anteprime QuickLook|Pulizia|sicuro|15|0|0|Rigenera le anteprime dei file. Utile quando compaiono icone sbagliate o generiche.

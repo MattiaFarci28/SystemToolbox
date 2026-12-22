@@ -179,6 +179,7 @@ show_disk() {
     printf '   %-20s[%s%s%s] %3d%%  %s liberi su %s\n' "Volume di avvio" \
         "$(ui_pct_color "$pct")" "$(ui_bar "$pct")" "$C_OFF" "$pct" \
         "$(format_bytes "$lib")" "$(format_bytes "$tot")"
+    rep_add "- **Volume di avvio**: ${pct}% usato, $(format_bytes "$lib") liberi su $(format_bytes "$tot")"
 
     if [ "$pct" -ge "$CFG_disco_critico" ]; then
         ui_err "Spazio quasi esaurito: sotto il 10 per cento libero macOS rallenta parecchio."
@@ -277,6 +278,7 @@ show_memory() {
     printf '   %-20s[%s%s%s] %3d%%  %s in uso su %s\n' "RAM" \
         "$(ui_pct_color "$pct")" "$(ui_bar "$pct")" "$C_OFF" "$pct" \
         "$(format_bytes "$usate")" "$(format_bytes "$tot")"
+    rep_add "- **RAM**: ${pct}%, $(format_bytes "$usate") in uso su $(format_bytes "$tot")"
     ui_kv "Riservata al sistema" "$(format_bytes "$b_wir")"
     ui_kv "Compressa" "$(format_bytes "$b_cmp")"
 
@@ -306,14 +308,14 @@ show_processes() {
         nome=$4; for(i=5;i<=NF;i++) nome=nome" "$i
         n=split(nome, parti, "/"); breve=parti[n]
         printf "   %-34.34s %6.1f %%   RAM %8.1f MB\n", breve, $1, $3/1024
-    }'
+    }' | ui_righe
 
     ui_section "PROCESSI - TOP 6 PER MEMORIA"
     ps -A -o %cpu,%mem,rss,comm -m 2>/dev/null | awk 'NR>1 && NR<=7 {
         nome=$4; for(i=5;i<=NF;i++) nome=nome" "$i
         n=split(nome, parti, "/"); breve=parti[n]
         printf "   %-34.34s %8.1f MB   CPU %5.1f %%\n", breve, $3/1024, $1
-    }'
+    }' | ui_righe
 }
 
 # ------------------------------------------------------------
@@ -346,6 +348,7 @@ show_startup() {
             ls -1 "$d"/*.plist 2>/dev/null | grep -v '/com\.apple\.' | head -8 | while IFS= read -r f; do
                 nome=$(basename "$f" .plist)
                 printf '   %-46.46s %s%s%s\n' "$nome" "$C_DIM" "$(dirname "$f")" "$C_OFF"
+                rep_pre "$(printf '%-46.46s %s' "$nome" "$(dirname "$f")")"
             done
         done
         if [ "$totale" -ge "$CFG_avvii_avviso" ]; then
@@ -495,16 +498,16 @@ show_network() {
     if [ "$1" = "completa" ]; then
         printf '   %-20s: ' "Connettivita'"
         if ping -c 2 -t 4 1.1.1.1 >/dev/null 2>&1; then
-            printf '%sok%s\n' "$C_GREEN" "$C_OFF"
+            printf '%sok%s\n' "$C_GREEN" "$C_OFF"; rep_add "- **Connettivita'**: ok"
         else
-            printf '%sNESSUNA RISPOSTA%s\n' "$C_RED" "$C_OFF"
+            printf '%sNESSUNA RISPOSTA%s\n' "$C_RED" "$C_OFF"; rep_add "- **Connettivita'**: NESSUNA RISPOSTA"
             avviso_add "Nessuna risposta dalla rete: connettivita' assente."
         fi
         printf '   %-20s: ' "Risoluzione DNS"
         if host -W 4 www.apple.com >/dev/null 2>&1 || nslookup -timeout=4 -retry=1 www.apple.com >/dev/null 2>&1; then
-            printf '%sok%s\n' "$C_GREEN" "$C_OFF"
+            printf '%sok%s\n' "$C_GREEN" "$C_OFF"; rep_add "- **Risoluzione DNS**: ok"
         else
-            printf '%sFALLITA%s\n' "$C_RED" "$C_OFF"
+            printf '%sFALLITA%s\n' "$C_RED" "$C_OFF"; rep_add "- **Risoluzione DNS**: FALLITA"
             avviso_add "La risoluzione dei nomi non funziona: problema di DNS."
         fi
     fi
@@ -587,6 +590,7 @@ show_recuperabile() {
         etichetta="$(format_bytes "$b")"
         [ "$parziale" = "1" ] && etichetta="oltre $etichetta"
         printf '   %-40s %s%12s%s\n' "$et" "$C_YELLOW" "$etichetta" "$C_OFF"
+        rep_add "- **$et**: $etichetta"
         [ "$parziale" = "1" ] && ui_dim "  misura interrotta dopo ${CFG_misura_max_secondi}s: il valore e' un minimo"
         ui_wrap "$no" 5 "$C_DIM"
         trovato=1
@@ -788,22 +792,25 @@ show_grandi() {
     sec=$(( CFG_misura_max_secondi * 2 ))
     out=$(grandi_cartelle "$TB_HOME" "$sec")
     parz=$(printf '%s\n' "$out" | head -1 | cut -d'|' -f2)
-    printf '\n   %sCartelle%s\n' "$C_WHITE" "$C_OFF"
+    printf '\n   %sCartelle%s\n' "$C_WHITE" "$C_OFF"; rep_add "Cartelle"
     printf '%s\n' "$out" | sed 1d | head -10 | while IFS=$'\t' read -r kb p; do
         [ -z "$kb" ] && continue
         printf '   %12s  %s\n' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")"
+        rep_pre "$(printf '%12s  %s' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")")"
     done
     [ "$parz" = "1" ] && ui_dim "Misura interrotta dopo ${sec} secondi: i valori sono minimi."
 
     out=$(grandi_file "$TB_HOME" "$sec" 100)
     parz=$(printf '%s\n' "$out" | head -1 | cut -d'|' -f2)
-    printf '\n   %sFile oltre 100 MB%s\n' "$C_WHITE" "$C_OFF"
+    printf '\n   %sFile oltre 100 MB%s\n' "$C_WHITE" "$C_OFF"; rep_add "File oltre 100 MB"
     if [ -z "$(printf '%s\n' "$out" | sed 1d)" ]; then
         ui_dim "Nessuno."
     else
         printf '%s\n' "$out" | sed 1d | head -10 | while IFS=$'\t' read -r kb p; do
             [ -z "$kb" ] && continue
             printf '   %12s  %s\n' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")"
+        rep_pre "$(printf '%12s  %s' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")")"
+            rep_pre "$(printf '%12s  %s' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")")"
         done
     fi
     [ "$parz" = "1" ] && ui_dim "Ricerca interrotta dopo ${sec} secondi: potrebbero esserci altri file grandi."

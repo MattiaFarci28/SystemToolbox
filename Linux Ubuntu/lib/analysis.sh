@@ -150,6 +150,7 @@ show_disk() {
         local p=${pct%\%}
         printf '   %-16.16s[%s%s%s] %3s  %s liberi su %s\n' "$mnt" \
             "$(ui_pct_color "$p")" "$(ui_bar "$p")" "$C_OFF" "$pct" "$lib" "$tot"
+        rep_add "- **$mnt**: $pct usato, $lib liberi su $tot"
     done
 
     local pct_root
@@ -219,6 +220,7 @@ show_memory() {
     printf '   %-16s[%s%s%s] %3d%%  %s in uso su %s\n' "RAM" \
         "$(ui_pct_color "$pct")" "$(ui_bar "$pct")" "$C_OFF" "$pct" \
         "$(format_bytes "$usa")" "$(format_bytes "$tot")"
+    rep_add "- **RAM**: ${pct}%, $(format_bytes "$usa") in uso su $(format_bytes "$tot")"
     [ "$pct" -ge "$CFG_ram_critica" ] && avviso_add "Memoria quasi satura (${pct}%)."
 
     local st su
@@ -242,10 +244,10 @@ show_memory() {
 show_processes() {
     ui_section "PROCESSI - TOP 6 PER CPU"
     ps -eo pcpu,pmem,rss,comm --sort=-pcpu 2>/dev/null | awk 'NR>1 && NR<=7 {
-        printf "   %-34.34s %6.1f %%   RAM %8.1f MB\n", $4, $1, $3/1024 }'
+        printf "   %-34.34s %6.1f %%   RAM %8.1f MB\n", $4, $1, $3/1024 }' | ui_righe
     ui_section "PROCESSI - TOP 6 PER MEMORIA"
     ps -eo pcpu,pmem,rss,comm --sort=-rss 2>/dev/null | awk 'NR>1 && NR<=7 {
-        printf "   %-34.34s %8.1f MB   CPU %5.1f %%\n", $4, $3/1024, $1 }'
+        printf "   %-34.34s %8.1f MB   CPU %5.1f %%\n", $4, $3/1024, $1 }' | ui_righe
 }
 
 show_services() {
@@ -575,11 +577,11 @@ show_network() {
 
     if [ "$1" = "completa" ]; then
         printf '   %-20s: ' "Connettivita'"
-        if ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1; then printf '%sok%s\n' "$C_GREEN" "$C_OFF"
-        else printf '%sNESSUNA RISPOSTA%s\n' "$C_RED" "$C_OFF"; avviso_add "Nessuna connettivita' di rete."; fi
+        if ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1; then printf '%sok%s\n' "$C_GREEN" "$C_OFF"; rep_add "- **Connettivita'**: ok"
+        else printf '%sNESSUNA RISPOSTA%s\n' "$C_RED" "$C_OFF"; rep_add "- **Connettivita'**: NESSUNA RISPOSTA"; avviso_add "Nessuna connettivita' di rete."; fi
         printf '   %-20s: ' "Risoluzione DNS"
-        if getent hosts ubuntu.com >/dev/null 2>&1; then printf '%sok%s\n' "$C_GREEN" "$C_OFF"
-        else printf '%sFALLITA%s\n' "$C_RED" "$C_OFF"; avviso_add "La risoluzione dei nomi non funziona."; fi
+        if getent hosts ubuntu.com >/dev/null 2>&1; then printf '%sok%s\n' "$C_GREEN" "$C_OFF"; rep_add "- **Risoluzione DNS**: ok"
+        else printf '%sFALLITA%s\n' "$C_RED" "$C_OFF"; rep_add "- **Risoluzione DNS**: FALLITA"; avviso_add "La risoluzione dei nomi non funziona."; fi
     fi
 }
 
@@ -610,6 +612,7 @@ riga_recuperabile() {
     local testo; testo="$(format_bytes "$byte")"
     [ "$parziale" = "1" ] && testo="oltre $testo"
     printf '   %-40s %s%12s%s\n' "$etichetta" "$C_YELLOW" "$testo" "$C_OFF"
+    rep_add "- **$etichetta**: $testo"
     ui_wrap "$nota" 5 "$C_DIM"
     return 0
 }
@@ -869,22 +872,25 @@ show_grandi() {
     sec=$(( CFG_misura_max_secondi * 2 ))
     out=$(grandi_cartelle "$TB_HOME" "$sec")
     parz=$(printf '%s\n' "$out" | head -1 | cut -d'|' -f2)
-    printf '\n   %sCartelle%s\n' "$C_WHITE" "$C_OFF"
+    printf '\n   %sCartelle%s\n' "$C_WHITE" "$C_OFF"; rep_add "Cartelle"
     printf '%s\n' "$out" | sed 1d | head -10 | while IFS=$'\t' read -r kb p; do
         [ -z "$kb" ] && continue
         printf '   %12s  %s\n' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")"
+        rep_pre "$(printf '%12s  %s' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")")"
     done
     [ "$parz" = "1" ] && ui_dim "Misura interrotta dopo ${sec} secondi: i valori sono minimi."
 
     out=$(grandi_file "$TB_HOME" "$sec" 100)
     parz=$(printf '%s\n' "$out" | head -1 | cut -d'|' -f2)
-    printf '\n   %sFile oltre 100 MB%s\n' "$C_WHITE" "$C_OFF"
+    printf '\n   %sFile oltre 100 MB%s\n' "$C_WHITE" "$C_OFF"; rep_add "File oltre 100 MB"
     if [ -z "$(printf '%s\n' "$out" | sed 1d)" ]; then
         ui_dim "Nessuno."
     else
         printf '%s\n' "$out" | sed 1d | head -10 | while IFS=$'\t' read -r kb p; do
             [ -z "$kb" ] && continue
             printf '   %12s  %s\n' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")"
+        rep_pre "$(printf '%12s  %s' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")")"
+            rep_pre "$(printf '%12s  %s' "$(format_bytes $(( kb * 1024 )))" "$(percorso_breve "$p")")"
         done
     fi
     [ "$parz" = "1" ] && ui_dim "Ricerca interrotta dopo ${sec} secondi: potrebbero esserci altri file grandi."

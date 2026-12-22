@@ -194,13 +194,13 @@ Procedere?" || { ui_dim "Annullato."; return 0; }
     # Privilegi: chiesti una volta sola, se servono davvero.
     local serve_root=0 id
     for id in $ids; do
-        [ "$(task_field "$id" 6)" = "1" ] && serve_root=1
+        [ "$(task_field "$id" 6)" != "0" ] && serve_root=1
     done
     if [ "$serve_root" -eq 1 ] && [ "$TB_DRYRUN" -eq 0 ]; then
         echo ""
         ui_dim "Alcune operazioni richiedono i privilegi di amministratore."
         if ! tb_need_root; then
-            ui_err "Privilegi non concessi: le operazioni che li richiedono non verranno eseguite."
+            ui_warn "Privilegi non concessi: le operazioni che li richiedono verranno saltate."
         fi
     fi
 
@@ -220,6 +220,7 @@ Procedere?" || { ui_dim "Annullato."; return 0; }
             OK)       ui_ok   "[completato]" ;;
             PARZIALE) ui_warn "[completato con $RES_ERRORS avvisi]" ;;
             FALLITO)  ui_err  "[non riuscito]" ;;
+            SALTATO)  ui_warn "[saltato: servono i privilegi di amministratore]" ;;
         esac
         if [ "$RES_ESITO" != "OK" ]; then
             problemi="${problemi}$(task_field "$id" 2):"$'\n'
@@ -240,13 +241,16 @@ Procedere?" || { ui_dim "Annullato."; return 0; }
 
     # La finestra del terminale resta dietro se nel frattempo si e'
     # andati a fare altro: una notifica lo segnala.
-    local nfail nparz
+    local nfail nparz nsalt
     nfail=$(printf '%s' "$righe" | grep -c '^FALLITO|')
     nparz=$(printf '%s' "$righe" | grep -c '^PARZIALE|')
+    nsalt=$(printf '%s' "$righe" | grep -c '^SALTATO|')
     if [ "$nfail" -gt 0 ]; then
         ui_notifica "$titolo: $nfail operazioni non riuscite"
     elif [ "$nparz" -gt 0 ]; then
         ui_notifica "$titolo: completato con $nparz avvisi"
+    elif [ "$nsalt" -gt 0 ]; then
+        ui_notifica "$titolo: completato, $nsalt operazioni saltate per i privilegi"
     else
         ui_notifica "$titolo: completato senza errori"
     fi

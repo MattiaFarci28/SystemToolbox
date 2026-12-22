@@ -370,10 +370,26 @@ cache_eta_ore() {
 TB_REPORT=""        # percorso del file richiesto con --report
 TB_REPBUF=""
 
+# Le righe vanno in un file della cartella temporanea: quelle scritte
+# dentro un ciclo in coda a una pipe girano in una sotto-shell, e in
+# una variabile andavano perse (sezioni vuote nel report). Senza la
+# cartella temporanea si ripiega sulla variabile.
 rep_add() {
     [ -z "$TB_REPORT" ] && return 0
-    TB_REPBUF="${TB_REPBUF}${1}"$'\n'
+    if [ -n "$TB_CACHE" ] && [ -d "$TB_CACHE" ]; then
+        printf '%s\n' "$1" >> "$TB_CACHE/report"
+    else
+        TB_REPBUF="${TB_REPBUF}${1}"$'\n'
+    fi
     return 0
+}
+
+# Riga di una tabella gia' impaginata: nel report resta a larghezza fissa.
+rep_pre() { rep_add "    $1"; }
+
+rep_testo() {
+    [ -n "$TB_CACHE" ] && [ -f "$TB_CACHE/report" ] && cat "$TB_CACHE/report"
+    printf '%s' "$TB_REPBUF"
 }
 
 # Trasforma i caratteri speciali per l'HTML senza processi esterni.
@@ -407,7 +423,7 @@ report_write_md() {
         printf -- '- Sistema: %s\n' "$TB_SISTEMA"
         printf -- '- Esito: %s\n\n' "$(esito_testo)"
         printf -- '---\n\n'
-        printf '%s' "$TB_REPBUF"
+        rep_testo
     } > "$1" 2>/dev/null
 }
 
@@ -433,6 +449,7 @@ report_write_html() {
          padding:.5rem .8rem;margin:.4rem 0;border-radius:0 4px 4px 0}
  .ok{color:#4ade80}
  .nota{color:#7e7e8c;font-size:.92rem}
+ .pre{font:.85rem/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow-x:auto}
 </style>
 INTESTAZIONE
         printf '<h1>System Toolbox</h1>\n'
@@ -448,12 +465,11 @@ INTESTAZIONE
                 '> [!] '*) printf '<div class="avviso">%s</div>\n' "$(html_escape "${riga#> [!] }")" ;;
                 '> [X] '*) printf '<div class="errore">%s</div>\n' "$(html_escape "${riga#> [X] }")" ;;
                 '> [ok] '*) printf '<div class="ok">%s</div>\n' "$(html_escape "${riga#> [ok] }")" ;;
+                '    '*) printf '<div class="pre">%s</div>\n' "$(html_escape "${riga#    }")" ;;
                 '') printf '\n' ;;
                 *)  printf '<div class="nota">%s</div>\n' "$(html_escape "$riga")" ;;
             esac
-        done <<FINEBUF
-$TB_REPBUF
-FINEBUF
+        done < <(rep_testo)
     } > "$1" 2>/dev/null
 }
 

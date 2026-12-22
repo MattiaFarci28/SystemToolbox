@@ -223,6 +223,16 @@ report_write
 if grep -q '&lt;script&gt;' "$TB_REPORT" && ! grep -q '<script>' "$TB_REPORT"; then
     ok "report HTML: il codice nei nomi diventa testo"
 else ko "report HTML: codice inserito nella pagina"; fi
+# Le righe scritte dentro un ciclo in coda a una pipe girano in una
+# sotto-shell: prima andavano perse e il report usciva con le sezioni
+# vuote (avvisi, processi, riepilogo delle operazioni).
+TB_CACHE=$(mktemp -d "${TMPDIR:-/tmp}/tb_coll.XXXXXXXX"); TB_REPBUF=""
+printf 'uno\ndue\n' | while IFS= read -r r; do ui_warn "da pipe $r" >/dev/null; done
+printf '   processo di prova    1.0 %%\n' | ui_righe >/dev/null
+report_write
+grep -q 'da pipe due' "$TB_REPORT" && ok "report: righe scritte in una sotto-shell presenti" || ko "report: righe di una sotto-shell perse"
+grep -q '<div class="pre">processo di prova' "$TB_REPORT" && ok "report: tabelle a larghezza fissa" || ko "report: tabelle mancanti"
+rm -rf "$TB_CACHE"; TB_CACHE=""
 rm -f "$TB_REPORT"; TB_REPORT=""
 
 TB_JSON=1; TB_JSON_OPS=""; TB_JSON_AVVISI=""
@@ -469,9 +479,13 @@ else
     task_prova_root() { PROVA_ESEGUITA=1; }
     SALVA_DRY=$TB_DRYRUN; SALVA_ROOT=$TB_ROOT_OK; SALVA_EXIT=$TB_EXIT
 
-    TB_DRYRUN=0; TB_ROOT_OK=0; PROVA_ESEGUITA=0
+    # Saltata, non fallita: senza nessuno davanti allo schermo la
+    # password non si puo' dare, e il report automatico non deve
+    # dire "criticita' rilevate" a ogni esecuzione.
+    TB_DRYRUN=0; TB_ROOT_OK=0; PROVA_ESEGUITA=0; TB_EXIT=0
     run_task prova_root >/dev/null 2>&1
-    check "negati: esito FALLITO"         "$RES_ESITO"      "FALLITO"
+    check "negati: esito SALTATO"         "$RES_ESITO"      "SALTATO"
+    check "negati: l'esito generale non peggiora" "$TB_EXIT" "0"
     check "negati: il corpo non e' eseguito" "$PROVA_ESEGUITA" "0"
 
     TB_DRYRUN=0; TB_ROOT_OK=1; PROVA_ESEGUITA=0

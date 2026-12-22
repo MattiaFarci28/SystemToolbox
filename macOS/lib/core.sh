@@ -344,10 +344,11 @@ run_timeout() {
 
 # ============================================================
 #   MOTORE DEI TASK
-#   Tre esiti reali, come su Windows:
+#   Esiti reali (i primi tre come su Windows):
 #     OK       nessun problema registrato
 #     PARZIALE ha girato ma ha segnalato qualcosa
 #     FALLITO  la funzione del task e' uscita con errore
+#     SALTATO  servivano i privilegi e non sono stati concessi
 #   RES_* sono le variabili di ritorno: bash 3.2 non ha modo
 #   pulito di restituire una struttura.
 # ============================================================
@@ -370,12 +371,17 @@ run_task() {
     # cron) falliva a meta' lavoro e in un terminale richiedeva la
     # password a ogni comando, smentendo il messaggio "verranno
     # saltate".
-    local rc=0 serve_root
+    # Saltata non e' fallita: senza nessuno davanti allo schermo
+    # (esecuzione pianificata) la password non si puo' dare, e prima
+    # ogni report automatico finiva con "criticita' rilevate".
+    local rc=0 serve_root saltata=0
     serve_root=$(task_field "$id" 6)
     if [ "$serve_root" = "1" ] && [ "$TB_DRYRUN" -eq 0 ] \
        && [ "$TB_ROOT_OK" -ne 1 ] && [ "$(id -u)" -ne 0 ]; then
-        ctx_fail "Servono i privilegi di amministratore e non sono stati concessi: operazione non eseguita"
-        rc=1
+        CTX_ERRLIST="Servono i privilegi di amministratore, non concessi: operazione saltata"$'\n'
+        ui_detail "Servono i privilegi di amministratore, non concessi: operazione saltata"
+        log_write "privilegi non concessi: operazione saltata" "INFO"
+        saltata=1
     else
         "task_$id" || rc=$?
     fi
@@ -383,7 +389,9 @@ run_task() {
     local t1; t1=$(date +%s)
     RES_DURATA=$((t1 - t0))
 
-    if [ "$rc" -ne 0 ]; then
+    if [ "$saltata" -eq 1 ]; then
+        RES_ESITO="SALTATO"
+    elif [ "$rc" -ne 0 ]; then
         RES_ESITO="FALLITO"
     elif [ "$CTX_ERRORS" -gt 0 ]; then
         RES_ESITO="PARZIALE"

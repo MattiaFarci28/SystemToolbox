@@ -134,7 +134,7 @@ ui_simboli_init
 
 ui_kv()    { printf '   %-20s: %s\n' "$1" "$2"; rep_add "- **$1**: $2"; }
 ui_kvc()   { printf '   %-20s: %s%s%s\n' "$1" "$2" "$3" "$C_OFF"; rep_add "- **$1**: $3"; }
-ui_step()  { printf '  %s[%s]%s %s\n' "$C_YELLOW" "$1" "$C_OFF" "$2"; }
+ui_step()  { printf '  %s[%s]%s %s\n' "$C_YELLOW" "$1" "$C_OFF" "$2"; rep_add "- **$1**: $2"; }
 # Il report resta sempre in ascii: un Markdown pieno di emoji
 # invecchia male e non si legge in un diff.
 ui_ok()    { printf '   %s%s %s%s\n' "$C_GREEN"  "$TB_SYM_OK"   "$1" "$C_OFF"; rep_add "> [ok] $1"; }
@@ -143,6 +143,9 @@ ui_err()   { printf '   %s%s %s%s\n' "$C_RED"    "$TB_SYM_ERR"  "$1" "$C_OFF"; r
 ui_dim()   { printf '   %s%s%s\n' "$C_DIM" "$1" "$C_OFF"; rep_add "$1"; }
 
 # Chiamate dal motore in core.sh
+# Righe gia' impaginate lette dallo standard input: a schermo come
+# sono, nel report in un blocco a larghezza fissa.
+ui_righe() { local r; while IFS= read -r r; do printf '%s\n' "$r"; rep_pre "${r#   }"; done; }
 ui_detail()     { printf '      %s%s%s\n' "$C_DIM" "$1" "$C_OFF"; }
 ui_detail_err() { printf '      %s! %s%s\n' "$C_YELLOW" "$1" "$C_OFF"; }
 
@@ -153,6 +156,7 @@ ui_detail_err() { printf '      %s! %s%s\n' "$C_YELLOW" "$1" "$C_OFF"; }
 # espansa nei nomi dei file della cartella corrente.
 ui_wrap() {
     local testo="$1" rientro="${2:-3}" colore="${3:-}"
+    [ -n "$testo" ] && rep_add "$testo"
     local larg=$(( TB_W - rientro ))
     [ "$larg" -lt 20 ] && larg=20
     local riga="" parola
@@ -326,6 +330,7 @@ ui_task_detail() {
         task_campo "$id" 8; descr="$TB_CAMPO"
         printf '   %s %s%s%s' "$(ui_badge "$livello")" "$C_WHITE" "$nome" "$C_OFF"
         printf '  %s(%s)%s\n' "$C_DIM" "$(format_stima "$stima")" "$C_OFF"
+        rep_add "- **$nome**: $livello, $(format_stima "$stima")"
         ui_wrap "$descr" 15 "$C_DIM"
     done
 }
@@ -351,6 +356,7 @@ ui_summary() {
     ui_title "Riepilogo"
     echo ""
     printf '   %s%-34s %-9s %11s %8s%s\n' "$C_WHITE" "Operazione" "Esito" "Liberato" "Durata" "$C_OFF"
+    rep_pre "$(printf '%-34s %-9s %11s %8s' "Operazione" "Esito" "Liberato" "Durata")"
     printf '   %s' "$C_DIM"; ui_line '-' 65; printf '%s' "$C_OFF"
 
     local tot=0
@@ -358,15 +364,18 @@ ui_summary() {
         [ -z "$esito" ] && continue
         local col="$C_GREEN"
         [ "$esito" = "PARZIALE" ] && col="$C_YELLOW"
+        [ "$esito" = "SALTATO" ]  && col="$C_YELLOW"
         [ "$esito" = "FALLITO" ]  && col="$C_RED"
         local corto="$nome"
         if [ ${#corto} -gt 33 ]; then corto="$(printf '%.30s...' "$corto")"; fi
         printf '   %-34s %s%-9s%s %11s %8s\n' "$corto" "$col" "$esito" "$C_OFF" "$(format_bytes "$byte")" "$(format_durata "$durata")"
+        rep_pre "$(printf '%-34s %-9s %11s %8s' "$corto" "$esito" "$(format_bytes "$byte")" "$(format_durata "$durata")")"
         tot=$((tot + byte))
     done <<< "$righe"
 
     printf '   %s' "$C_DIM"; ui_line '-' 65; printf '%s' "$C_OFF"
     printf '   %s%-34s %-9s %11s%s\n' "$C_CYAN" "TOTALE" "" "$(format_bytes "$tot")" "$C_OFF"
+    rep_pre "$(printf '%-34s %-9s %11s' "TOTALE" "" "$(format_bytes "$tot")")"
 
     if [ "$spazio_reale" -ge 0 ] 2>/dev/null; then
         echo ""
@@ -377,6 +386,7 @@ ui_summary() {
     echo ""
     if [ -n "$problemi" ]; then
         printf '   %sDettaglio dei problemi:%s\n' "$C_YELLOW" "$C_OFF"
+        rep_add "Dettaglio dei problemi:"
         echo "$problemi" | while IFS= read -r r; do
             [ -n "$r" ] && ui_warn "  $r"
         done
