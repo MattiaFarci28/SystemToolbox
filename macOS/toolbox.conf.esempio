@@ -51,10 +51,6 @@ log_da_conservare=15
 #              ogni stato porta comunque un simbolo
 colori=auto
 
-# Lingua dei messaggi. Non usato al momento: esiste solo
-# l'italiano, e la chiave e' riservata per una traduzione futura.
-lingua=it
-
 # Cornici e barre: ascii | utf8
 #   ascii  # . = -   leggibile ovunque, anche via SSH e in
 #          console di ripristino. E' il predefinito.

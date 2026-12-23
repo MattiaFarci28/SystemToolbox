@@ -102,6 +102,14 @@ jobs:
         timeout-minutes: 30
         run: bash test/reale.sh
 
+      # macOS e Linux condividono questi file: una correzione fatta da
+      # una parte sola li farebbe divergere senza che nessuno se ne accorga.
+      - name: File condivisi identici
+        run: |
+          for f in lib/common.sh test/misura.sh test/reale.sh; do
+            diff "macOS/$f" "Linux Ubuntu/$f" || exit 1
+          done
+
       - name: ShellCheck
         run: git ls-files -z '*.sh' '*.command' | xargs -0 shellcheck -S warning
 

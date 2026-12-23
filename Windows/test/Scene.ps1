@@ -147,7 +147,7 @@ function New-Scena {
     $foglio = New-FoglioScena -Finestra $f -Contenuto $cont -Larghezza $Larghezza -Altezza $Altezza
     Select-PresetGui -Nome 'Consigliata'
     Update-FiltroGui
-    $due = @('clean_browsercache','clean_wucache')
+    $due = @('clean_browsercache','clean_wucache','net_renew')
     $esiti = Get-EsitiEsempio
     $tredici = { Set-SelezioneGui -Ids $due -Aggiungi; $s.CodaIds = @(Get-SelezioneGui | ForEach-Object { $_.Id }); $s.Scheda = 'operazioni' }
 
@@ -171,7 +171,7 @@ function New-Scena {
             $s.Aperti['op:clean_temp_user'] = $true
         }
         'analisi'      { $s.Analisi = Get-AnalisiEsempio; $s.Scheda = 'analisi' }
-        'analisi-corsa' { $s.InCorso = $true; $s.Modo = 'analisi'; $s.Sezione = 'Salute dischi (smart)'; $s.Scheda = 'analisi' }
+        'analisi-corsa' { $s.InCorso = $true; $s.Modo = 'analisi'; $s.Sezione = 'Salute dischi (SMART)'; $s.Scheda = 'analisi' }
         'diagnosi'     {
             $s.Scheda = 'analisi'; Set-SelezioneGui -Ids @('net_flushdns','net_arpcache','net_renew','net_registerdns')
             $s.Diagnosi = @{ Tipo = 'rete'; Conclusione = 'Problema di DNS.'; Proposte = @('Svuota cache DNS','Svuota cache ARP','Rinnova indirizzo IP (release + renew)','Registrazione DNS'); Passi = @(

@@ -48,10 +48,6 @@ log_da_conservare=15
 #              ogni stato porta comunque un simbolo
 colori=auto
 
-# Lingua dei messaggi. Non usato al momento: esiste solo
-# l'italiano, e la chiave e' riservata per una traduzione futura.
-lingua=it
-
 # Tema dell'interfaccia grafica: auto | chiaro | scuro
 #   auto   segue l'impostazione di Windows (app chiare o scure)
 tema=auto

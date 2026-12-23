@@ -22,7 +22,7 @@ Se rifiuti la richiesta UAC lo strumento lo dice e si ferma.
 |---|---|
 | `Toolbox.bat -DryRun` | simulazione: non modifica nulla |
 | `Toolbox.bat -Console` | menu testuale |
-| `Toolbox.bat -Auto` | analisi rapida + pulizia sicura + rete leggera, senza domande |
+| `Toolbox.bat -Auto` | analisi rapida + pulizia sicura + cache DNS, senza domande |
 | `Toolbox.bat -Report r.html` | esporta il report (`.html` o `.md`) |
 | `Toolbox.bat -Json` | riepilogo JSON |
 | `Toolbox.bat -Config file.conf` | usa un altro file di configurazione |
@@ -33,7 +33,7 @@ I parametri si possono combinare, per esempio `-Auto -DryRun`.
 
 ## La finestra grafica
 
-- **A sinistra** le operazioni, divise per rischio: sicure, avanzate, con riavvio, sconsigliate.
+- **A sinistra** le operazioni, divise per rischio: sicure, avanzate, con riavvio.
   La casella sul titolo sceglie tutto il gruppo, la freccia mostra la descrizione.
 - **A destra** cinque schede:
 
@@ -109,11 +109,11 @@ alcuni file compaiono in più cartelle ma occupano spazio una volta sola.
 | 5 | Rete: refresh leggero (nessun riavvio) |
 | 6 | Rete: reset completo (**richiede riavvio**) |
 | 7 | Integrità del sistema: punto di ripristino, TRIM, SFC, DISM |
-| 8 | Manutenzione consigliata (3 + 5) |
+| 8 | Manutenzione consigliata (3 + cache DNS) |
 | 9 | Selezione personalizzata |
 | A | Aggiorna tutto: Windows Update e applicazioni |
 | D | Diagnosi guidata |
-| V | Programmi all'avvio |
+| V | Programmi all'avvio: elenco, poi Impostazioni di Windows |
 | L | Apri la cartella dei log |
 | S | Simulazione sì/no |
 | 0 | Esci |
@@ -124,9 +124,9 @@ alcuni file compaiono in più cartelle ma occupano spazio una volta sola.
 
 | Livello | Operazione | Tempo | Note |
 |---|---|---|---|
-| sicuro | Temp utente corrente | 20 s | |
-| sicuro | Temp di sistema | 15 s | `C:\Windows\Temp` |
-| sicuro | Temp e cache di tutti i profili | 30 s | esclusi i profili di servizio |
+| sicuro | Temp utente corrente | 20 s | restano i file dell'ultimo giorno |
+| sicuro | Temp di sistema | 15 s | `C:\Windows\Temp`; restano i file dell'ultimo giorno |
+| sicuro | Temp e cache di tutti i profili | 30 s | esclusi i profili di servizio; in Temp restano i file dell'ultimo giorno |
 | sicuro | Cestino (tutti i dischi) | 15 s | dell'utente che avvia lo strumento |
 | sicuro | Segnalazioni errori (WER) | 5 s | |
 | sicuro | Dump di crash e minidump | 5 s | |
@@ -139,7 +139,6 @@ alcuni file compaiono in più cartelle ma occupano spazio una volta sola.
 | avanzato | Cache di Windows Update | 1 min | |
 | avanzato | Installazione precedente (Windows.old) | 6–14 min | toglie la possibilità di tornare alla versione precedente |
 | avanzato | Compattazione componenti (DISM) | 9–21 min | non interrompibile |
-| SCONSIG. | Prefetch | 5 s | **rallenta** i primi avvii |
 
 ### Rete
 
@@ -173,7 +172,7 @@ alcuni file compaiono in più cartelle ma occupano spazio una volta sola.
 
 | Insieme | Contenuto | Tempo |
 |---|---|---|
-| Consigliata | pulizia sicura + rete leggera | ~2 min |
+| Consigliata | pulizia sicura + cache DNS | ~2 min |
 | Pulizia sicura | le 7 voci `[sicuro]` di pulizia | ~2 min |
 | Pulizia avanzata | le 8 voci `[avanzato]` di pulizia | 18–42 min |
 | Rete leggera | DNS, ARP, IP, registrazione DNS | ~40 s |
@@ -181,7 +180,8 @@ alcuni file compaiono in più cartelle ma occupano spazio una volta sola.
 | Manutenzione | punto di ripristino, TRIM, SFC, DISM | 22–52 min |
 | Aggiorna tutto | Windows Update + applicazioni | 15–35 min |
 
-Usa **Rete leggera** di routine. **Rete reset** serve solo quando la connessione non funziona.
+**Rete leggera** serve quando qualcosa non va: rinnovare l'indirizzo fa cadere la rete per un istante.
+**Rete reset** serve solo se nemmeno quella basta.
 
 ## Cosa controlla l'analisi
 
@@ -226,7 +226,6 @@ Copia `Toolbox.conf.esempio` in `Toolbox.conf`.
 | `app_escluse` | (vuoto) | applicazioni da non aggiornare, per identificativo winget |
 | `colori` | auto | `auto`, `si`, `no`, `daltonici` |
 | `tema` | auto | `auto`, `chiaro`, `scuro` |
-| `lingua` | it | non usata: per ora esiste solo l'italiano |
 
 ## Da sapere
 
@@ -244,7 +243,7 @@ Copia `Toolbox.conf.esempio` in `Toolbox.conf`.
 powershell -ExecutionPolicy Bypass -File "test\Collaudo.ps1"
 ```
 
-229 controlli. Non toccano il sistema: usano cartelle e una chiave di registro di prova, poi rimosse.
+241 controlli. Non toccano il sistema: usano cartelle e una chiave di registro di prova, poi rimosse.
 Lo strumento è stato provato anche su un PC Windows reale.
 
 ## File

@@ -47,11 +47,11 @@ Ogni operazione dichiara il proprio livello.
 | `[sicuro]` | rimuove solo ciò che il sistema ricrea da sé. Nessuna conferma |
 | `[avanzato]` | ferma servizi, rimuove pacchetti o dura a lungo. **Chiede conferma e mostra l'elenco** |
 | `[riavvio]` | ha effetto dopo il riavvio |
-| `[SCONSIG.]` | eseguibile ma di solito controproducente. Mai inclusa negli insiemi |
 
 ### Esiti
 
 Ogni operazione termina con **OK**, **PARZIALE** o **FALLITO**, con il motivo.
+Su macOS e Linux c'è anche **SALTATO**: serviva la password di amministratore e non era disponibile.
 I file bloccati perché in uso non sono errori: vengono contati a parte.
 
 ### Simulazione
@@ -76,8 +76,8 @@ Copialo togliendo `.esempio` e modifica le soglie. Il file viene solo letto, mai
 |---|---|---|---|
 | Linguaggio | PowerShell 5.1 | bash 3.2 | bash 4+ |
 | Interfaccia | finestra grafica + menu testuale | menu testuale + app per il Dock | menu testuale + finestre zenity |
-| Operazioni | 29 | 23 | 21 |
-| Controlli di collaudo | 229 | 161 | 179 |
+| Operazioni | 28 | 22 | 21 |
+| Controlli di collaudo | 241 | 168 | 185 |
 
 ## Cosa non fa
 
@@ -124,6 +124,8 @@ e una funzione che la esegue. Dentro la funzione si usa `ctx_note` per le inform
 e `ctx_fail` per i problemi. Tempi, log ed esito li gestisce il motore.
 
 **Prove su computer veri:** la lista è in [PROVE.md](PROVE.md).
+
+**Sicurezza:** come segnalare un problema è in [SECURITY.md](SECURITY.md).
 
 **Fonti:** ogni comando di sistema si verifica solo sulla documentazione ufficiale.
 L'elenco, con i link, è in [FONTI.md](FONTI.md).

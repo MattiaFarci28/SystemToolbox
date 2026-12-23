@@ -515,7 +515,9 @@ function Import-Registro {
 # Al massimo le ultime 24 ore.
 function Limit-Registro {
     param([string]$File)
-    $righe = @(Import-Registro -File $File -Da (Get-Date).AddHours(-24) | ForEach-Object { Format-RigaRegistro $_ })
+    # foreach e non una pipe: Import-Registro restituisce l'elenco come
+    # un oggetto solo, e in una pipe arriverebbe tutto insieme.
+    $righe = @(foreach ($c in (Import-Registro -File $File -Da (Get-Date).AddHours(-24))) { Format-RigaRegistro $c })
     $tmp = $File + '.tmp'
     [System.IO.File]::WriteAllLines($tmp, [string[]]$righe)
     Move-Item -LiteralPath $tmp -Destination $File -Force

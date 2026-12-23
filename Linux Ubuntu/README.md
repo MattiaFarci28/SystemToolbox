@@ -80,9 +80,9 @@ Lavora solo nella tua cartella personale. Si toglie con `./installa-scorciatoie.
 |---|---|---|---|
 | sicuro | Cache del gestore pacchetti | 20 s | |
 | sicuro | Riduci il registro di sistema | 20 s | tiene gli ultimi 14 giorni |
-| sicuro | Cache utente | 40 s | `~/.cache` |
 | sicuro | Miniature | 15 s | |
 | sicuro | Cestino | 15 s | |
+| avanzato | Cache utente | 40 s | `~/.cache`; chiudi prima i programmi |
 | avanzato | Pacchetti non più necessari | 1 min | mostra l'elenco prima |
 | avanzato | Revisioni snap superate | 1,5 min | spesso diversi GB |
 | avanzato | Kernel vecchi | 1,5 min | non tocca mai quello in uso né il più recente |
@@ -116,9 +116,9 @@ Durante gli aggiornamenti compare una barra di avanzamento.
 
 | Insieme | Contenuto | Tempo |
 |---|---|---|
-| Consigliata | pulizia sicura + DNS | ~2 min |
-| Pulizia sicura | le 5 voci `[sicuro]` di pulizia | ~2 min |
-| Pulizia avanzata | orfani, snap, kernel, Flatpak, cache di sviluppo | ~6 min |
+| Consigliata | pulizia sicura + DNS | ~1 min |
+| Pulizia sicura | le 4 voci `[sicuro]` di pulizia | ~1 min |
+| Pulizia avanzata | cache utente, orfani, snap, kernel, Flatpak, cache di sviluppo | ~7 min |
 | Manutenzione rete | DNS + rinnovo IP | ~40 s |
 | Aggiornamenti | pacchetti, aggiornamento completo, snap, Flatpak | 21–49 min |
 | Riparazione e disco | TRIM, riparazione pacchetti, PAM | ~3 min |
@@ -189,7 +189,7 @@ Copia `toolbox.conf.esempio` in `toolbox.conf`.
 | `notifica_fine` | si | notifica quando finisce |
 | `backup_avviso_giorni` | 7 | giorni oltre cui un backup è considerato vecchio |
 
-Non usate su Linux: `avvii_avviso` (conta il tempo di avvio), `app_escluse` (i pacchetti si tengono fermi con `apt-mark hold`), `ridimensiona_terminale`, `lingua`.
+Non usate su Linux: `avvii_avviso` (conta il tempo di avvio), `app_escluse` (i pacchetti si tengono fermi con `apt-mark hold`), `ridimensiona_terminale`.
 
 ## Da sapere
 
@@ -206,7 +206,7 @@ Non usate su Linux: `avvii_avviso` (conta il tempo di avvio), `app_escluse` (i p
 bash test/collaudo.sh
 ```
 
-179 controlli, non toccano il sistema.
+185 controlli, non toccano il sistema.
 Lo strumento è stato provato anche su un PC Ubuntu reale.
 Su GitHub, `test/distro.sh` esegue i veri apt, dnf e pacman in container Ubuntu, Fedora e Arch.
 

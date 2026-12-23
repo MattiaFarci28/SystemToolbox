@@ -90,7 +90,6 @@ $script:CFG = @{
     app_escluse          = ''
     colori               = 'auto'
     tema                 = 'auto'
-    lingua               = 'it'
 }
 
 function Import-Configurazione {
@@ -99,7 +98,7 @@ function Import-Configurazione {
 
     $numeriche = @('disco_avviso','disco_critico','ram_critica','swap_avviso_mb',
                    'avvii_avviso','uptime_avviso_giorni','log_da_conservare','backup_avviso_giorni')
-    $testuali  = @{ colori = @('auto','si','no','daltonici'); lingua = @('it','en')
+    $testuali  = @{ colori = @('auto','si','no','daltonici');
                     analisi_aggiornamenti = @('si','no')
                     tema = @('auto','chiaro','scuro') }
 
@@ -144,8 +143,9 @@ function Add-Report {
     $script:TB_REPBUF.Add($Riga) | Out-Null
 }
 
+# $true se il file e' stato scritto davvero: chi chiama lo dice.
 function Export-Report {
-    if (-not $script:TB_REPORT) { return }
+    if (-not $script:TB_REPORT) { return $false }
     if ($script:TB_REPORT -match '\.html?$') { Export-ReportHtml } else { Export-ReportMarkdown }
 }
 
@@ -163,7 +163,8 @@ function Export-ReportMarkdown {
     )
     try {
         ($testa + $script:TB_REPBUF) | Set-Content -LiteralPath $script:TB_REPORT -Encoding UTF8 -ErrorAction Stop
-    } catch { }
+        return $true
+    } catch { return $false }
 }
 
 function Export-ReportHtml {
@@ -212,7 +213,10 @@ function Export-ReportHtml {
             [void]$sb.AppendLine('<div class="nota">' + [System.Net.WebUtility]::HtmlEncode($r) + '</div>')
         }
     }
-    try { $sb.ToString() | Set-Content -LiteralPath $script:TB_REPORT -Encoding UTF8 -ErrorAction Stop } catch { }
+    try {
+        $sb.ToString() | Set-Content -LiteralPath $script:TB_REPORT -Encoding UTF8 -ErrorAction Stop
+        return $true
+    } catch { return $false }
 }
 
 # ============================================================

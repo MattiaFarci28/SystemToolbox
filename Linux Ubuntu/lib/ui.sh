@@ -32,18 +32,18 @@ ui_colori_init() {
     esac
 
     if [ "$usa" -eq 0 ]; then
-        C_RED=""; C_GREEN=""; C_YELLOW=""; C_BLUE=""
+        C_RED=""; C_GREEN=""; C_YELLOW=""
         C_MAGENTA=""; C_CYAN=""; C_WHITE=""; C_DIM=""; C_OFF=""
     elif [ "${CFG_colori}" = "daltonici" ]; then
         C_RED=$'\033[0;33m'      # arancione al posto del rosso
         C_GREEN=$'\033[0;34m'    # blu al posto del verde
         C_YELLOW=$'\033[0;36m'
-        C_BLUE=$'\033[0;34m';    C_MAGENTA=$'\033[0;35m'
+        C_MAGENTA=$'\033[0;35m'
         C_CYAN=$'\033[0;36m';    C_WHITE=$'\033[1;37m'
         C_DIM=$'\033[0;90m';     C_OFF=$'\033[0m'
     else
         C_RED=$'\033[0;31m';    C_GREEN=$'\033[0;32m'
-        C_YELLOW=$'\033[0;33m'; C_BLUE=$'\033[0;34m'
+        C_YELLOW=$'\033[0;33m'
         C_MAGENTA=$'\033[0;35m';C_CYAN=$'\033[0;36m'
         C_WHITE=$'\033[1;37m';  C_DIM=$'\033[0;90m'
         C_OFF=$'\033[0m'
@@ -301,7 +301,6 @@ ui_badge() {
         case "$1" in
             avanzato)     printf '%s%s %-8s%s' "$C_YELLOW"  $'\xf0\x9f\x9f\xa1' "avanzato" "$C_OFF" ;;
             riavvio)      printf '%s%s %-8s%s' "$C_MAGENTA" $'\xf0\x9f\x94\x84' "riavvio"  "$C_OFF" ;;
-            sconsigliato) printf '%s%s %-8s%s' "$C_RED"     $'\xf0\x9f\x94\xb4' "SCONSIG." "$C_OFF" ;;
             *)            printf '%s%s %-8s%s' "$C_DIM"     $'\xf0\x9f\x9f\xa2' "sicuro"   "$C_OFF" ;;
         esac
         return 0
@@ -309,7 +308,6 @@ ui_badge() {
     case "$1" in
         avanzato)     printf '%s[avanzato]%s' "$C_YELLOW" "$C_OFF" ;;
         riavvio)      printf '%s[riavvio] %s' "$C_MAGENTA" "$C_OFF" ;;
-        sconsigliato) printf '%s[SCONSIG.]%s' "$C_RED" "$C_OFF" ;;
         *)            printf '%s[sicuro]  %s' "$C_DIM" "$C_OFF" ;;
     esac
 }

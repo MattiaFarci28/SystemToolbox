@@ -4,7 +4,7 @@ Analisi, pulizia e manutenzione di macOS, dal Terminale o come app nel Dock.
 
 ## Requisiti
 
-- macOS da 10.13 High Sierra a macOS 26, Intel o Apple Silicon.
+- macOS da 10.13 High Sierra in poi, Intel o Apple Silicon.
 - Nessuna installazione: usa solo strumenti già presenti in macOS.
 - Un account amministratore per le operazioni che lo richiedono.
 
@@ -78,7 +78,7 @@ Se sposti la cartella, rilancia il comando.
 | avanzato | Cache utente | 1 min | chiudi prima le applicazioni |
 | avanzato | Cache di sistema | 40 s | |
 | avanzato | Snapshot locali di Time Machine | 1,5 min | spesso libera molto spazio |
-| avanzato | Xcode: DerivedData e simulatori | 2 min | |
+| avanzato | Xcode: DerivedData e simulatori | 2 min | non tocca gli archivi delle app pubblicate |
 | avanzato | Cache degli strumenti di sviluppo | 1,5 min | npm, pip, Yarn, CocoaPods |
 | avanzato | Cache di Homebrew | 1 min | |
 | avanzato | Spazio di Docker | 1,5 min | solo se sai cosa hai in Docker |
@@ -101,7 +101,6 @@ Se sposti la cartella, rilancia il comando.
 | avanzato | Reindicizza Spotlight | 1 min | il Mac rallenta per alcune ore |
 | avanzato | Installa gli aggiornamenti di macOS | 12–28 min | può riavviare |
 | avanzato | Aggiorna i programmi di Homebrew | 10 min | quelli in `app_escluse` restano fermi |
-| SCONSIG. | Libera la memoria (purge) | 20 s | **peggiora** le prestazioni |
 
 ### Insiemi predefiniti
 
@@ -114,7 +113,7 @@ Se sposti la cartella, rilancia il comando.
 | Manutenzione sistema | "Apri con", verifica disco, Spotlight, aggiornamenti | 15–35 min |
 | Aggiorna tutto | aggiornamenti di macOS + Homebrew | 18–42 min |
 
-Docker e purge si scelgono solo dalla selezione personalizzata (`P`).
+Docker si sceglie solo dalla selezione personalizzata (`P`).
 
 ### Backup di iPhone e iPad (tasto B)
 
@@ -175,7 +174,7 @@ Copia `toolbox.conf.esempio` in `toolbox.conf`.
 | `backup_avviso_giorni` | 7 | giorni oltre cui un backup è considerato vecchio |
 | `app_escluse` | (vuoto) | programmi di Homebrew da non aggiornare (vedi sotto) |
 
-Non usate su macOS: `ram_critica` (conta lo swap), `avanzamento` (esiste solo su Linux), `lingua`.
+Non usate su macOS: `ram_critica` (conta lo swap), `avanzamento` (esiste solo su Linux).
 
 ## Da sapere
 
@@ -195,7 +194,7 @@ Non usate su macOS: `ram_critica` (conta lo swap), `avanzamento` (esiste solo su
 bash test/collaudo.sh
 ```
 
-161 controlli, non toccano il sistema.
+168 controlli, non toccano il sistema.
 Lo strumento è stato provato anche su un Mac reale.
 
 ## File

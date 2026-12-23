@@ -84,6 +84,9 @@ mkdir -p "$DIR_DESKTOP" "$DIR_BIN" "$DIR_COMP" || {
 #   chiede conferme e la password di amministratore. Senza,
 #   partirebbe senza che si veda nulla.
 #
+#   Il percorso in Exec sta fra virgolette: contiene spazi, e senza
+#   il menu scarta la voce.
+#
 #   Le due azioni aggiuntive compaiono con il tasto destro
 #   sull'icona, nel Dock come nel menu.
 # ------------------------------------------------------------
@@ -107,7 +110,7 @@ Version=1.0
 Name=System Toolbox
 GenericName=Manutenzione del sistema
 Comment=Analisi, pulizia e manutenzione del sistema
-Exec=$TB_DIR/toolbox.sh
+Exec="$TB_DIR/toolbox.sh"
 Path=$TB_DIR
 Icon=$NOME_ICONA
 Terminal=true
@@ -118,11 +121,11 @@ Actions=grafica;simulazione;
 
 [Desktop Action grafica]
 Name=Interfaccia grafica
-Exec=$TB_DIR/toolbox-gui.sh
+Exec="$TB_DIR/toolbox-gui.sh"
 
 [Desktop Action simulazione]
 Name=Simulazione (non modifica nulla)
-Exec=$TB_DIR/toolbox.sh --dry-run
+Exec="$TB_DIR/toolbox.sh" --dry-run
 FINEDESKTOP
 chmod +x "$FILE_DESKTOP" 2>/dev/null
 ok "Voce nel menu applicazioni: $FILE_DESKTOP"

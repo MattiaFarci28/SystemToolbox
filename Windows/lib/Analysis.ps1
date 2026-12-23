@@ -2,8 +2,8 @@
 #   Analysis.ps1 - Raccolta dati (sola lettura)
 #
 #   Ogni funzione restituisce OGGETTI, non testo: il rendering
-#   e' compito della UI. E' questo che permettera' alla GUI di
-#   fase C di riusare esattamente le stesse funzioni.
+#   e' compito della UI, cosi' menu e finestra usano le stesse
+#   funzioni.
 #
 #   Nessuna funzione qui modifica lo stato del sistema.
 # ============================================================
@@ -28,6 +28,8 @@ $script:CicloDiVita = @{
     22631 = @{ Nome = 'Windows 11 23H2'; Consumer = '2025-11-11'; Business = '2026-11-10' }
     26100 = @{ Nome = 'Windows 11 24H2'; Consumer = '2026-10-13'; Business = '2027-10-12' }
     26200 = @{ Nome = 'Windows 11 25H2'; Consumer = '2027-10-12'; Business = '2028-10-10' }
+    26300 = @{ Nome = 'Windows 11 26H2'; Consumer = '2028-10-10'; Business = '2029-10-09' }
+    28000 = @{ Nome = 'Windows 11 26H1'; Consumer = '2028-03-14'; Business = '2029-03-13' }
 }
 
 function Get-SysWindowsSupport {
@@ -377,7 +379,7 @@ function Get-SysSecurity {
 
 # ------------------------------------------------------------
 #   Aggiornamenti Windows
-#   Eseguito in un job separato: la ricerca COM puo' bloccarsi
+#   Eseguito in un thread separato: la ricerca COM puo' bloccarsi
 #   per minuti su alcune configurazioni e nella versione
 #   precedente non c'era alcun timeout.
 # ------------------------------------------------------------
@@ -388,6 +390,7 @@ function Get-SysSecurity {
 # Un runspace costa molto meno di Start-Job, che avvia un intero
 # processo PowerShell (circa un secondo solo di avvio) e ne duplica
 # la memoria. Il risultato finisce in una hashtable condivisa.
+$script:UpdCond = $null
 function Start-SysUpdateJob {
     if ($script:CFG['analisi_aggiornamenti'] -eq 'no') { return }
     $script:UpdCond = [hashtable]::Synchronized(@{ Fatto = $false; Ris = $null })
@@ -410,22 +413,7 @@ function Start-SysUpdateJob {
     })
     $script:UpdPs = $ps
     $script:UpdRs = $rs
-    $script:UpdHandle = $ps.BeginInvoke()
-}
-
-# Ripiego conservato: se il runspace non fosse utilizzabile.
-function Start-SysUpdateJobConProcesso {
-    $script:JobUpdate = Start-Job -ScriptBlock {
-        try {
-            $sess = New-Object -ComObject Microsoft.Update.Session
-            $ris  = $sess.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Software' and IsHidden=0")
-            $titoli = @()
-            foreach ($u in $ris.Updates) { $titoli += [string]$u.Title }
-            [pscustomobject]@{ Ok = $true; Conteggio = $titoli.Count; Titoli = $titoli; Errore = $null }
-        } catch {
-            [pscustomobject]@{ Ok = $false; Conteggio = 0; Titoli = @(); Errore = $_.Exception.Message }
-        }
-    }
+    [void]$ps.BeginInvoke()
 }
 
 function Get-SysUpdate {
@@ -436,62 +424,33 @@ function Get-SysUpdate {
                                   Errore='sezione disattivata nella configurazione' }
     }
 
-    # Percorso normale: il runspace e' partito all'inizio
-    # dell'analisi, qui si raccoglie soltanto il risultato.
-    if ($script:UpdCond) {
-        $sw = [Diagnostics.Stopwatch]::StartNew()
-        while (-not $script:UpdCond['Fatto'] -and $sw.Elapsed.TotalSeconds -lt $TimeoutSec) {
-            Start-Sleep -Milliseconds 200
-        }
-        $fatto = [bool]$script:UpdCond['Fatto']
-        $ris   = $script:UpdCond['Ris']
-        if ($fatto) {
-            try { $script:UpdPs.Dispose() } catch { }
-            try { $script:UpdRs.Close(); $script:UpdRs.Dispose() } catch { }
-        } else {
-            # Tempo scaduto. Stop() aspetterebbe la fine del comando
-            # (documentazione Microsoft: "synchronously"), ma la ricerca
-            # e' dentro una chiamata a Windows Update che non si puo'
-            # interrompere: l'analisi resterebbe bloccata proprio qui.
-            # BeginStop() chiede l'arresto senza aspettare; il runspace
-            # non si chiude, perche' anche chiuderlo vorrebbe dire
-            # attendere. Si spegne da solo quando la ricerca finisce,
-            # o all'uscita dello strumento.
-            try { [void]$script:UpdPs.BeginStop($null, $null) } catch { }
-        }
-        $script:UpdCond = $null; $script:UpdPs = $null; $script:UpdRs = $null
-        if ($fatto -and $ris) { return $ris }
-        return [pscustomobject]@{ Ok=$false; Conteggio=0; Titoli=@()
-                                  Errore=("Nessuna risposta entro {0} secondi" -f $TimeoutSec) }
+    # Di solito la ricerca e' partita all'inizio dell'analisi e qui se
+    # ne raccoglie soltanto il risultato.
+    if (-not $script:UpdCond) { Start-SysUpdateJob }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $script:UpdCond['Fatto'] -and $sw.Elapsed.TotalSeconds -lt $TimeoutSec) {
+        Start-Sleep -Milliseconds 200
     }
-
-    # Ripiego con processo separato.
-    $job = $null
-    if ($script:JobUpdate) { $job = $script:JobUpdate; $script:JobUpdate = $null }
-    if (-not $job) { $job = Start-Job -ScriptBlock {
-        try {
-            $sess = New-Object -ComObject Microsoft.Update.Session
-            $ris  = $sess.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Software' and IsHidden=0")
-            $titoli = @()
-            foreach ($u in $ris.Updates) { $titoli += [string]$u.Title }
-            [pscustomobject]@{ Ok = $true; Conteggio = $titoli.Count; Titoli = $titoli; Errore = $null }
-        } catch {
-            [pscustomobject]@{ Ok = $false; Conteggio = 0; Titoli = @(); Errore = $_.Exception.Message }
-        }
-    } }
-
-    $finito = Wait-Job -Job $job -Timeout $TimeoutSec
-    if (-not $finito) {
-        Stop-Job   -Job $job -ErrorAction SilentlyContinue
-        Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
-        return [pscustomobject]@{ Ok = $false; Conteggio = 0; Titoli = @(); Errore = ('Nessuna risposta entro {0} secondi' -f $TimeoutSec) }
+    $fatto = [bool]$script:UpdCond['Fatto']
+    $ris   = $script:UpdCond['Ris']
+    if ($fatto) {
+        try { $script:UpdPs.Dispose() } catch { }
+        try { $script:UpdRs.Close(); $script:UpdRs.Dispose() } catch { }
+    } else {
+        # Tempo scaduto. Stop() aspetterebbe la fine del comando
+        # (documentazione Microsoft: "synchronously"), ma la ricerca
+        # e' dentro una chiamata a Windows Update che non si puo'
+        # interrompere: l'analisi resterebbe bloccata proprio qui.
+        # BeginStop() chiede l'arresto senza aspettare; il runspace
+        # non si chiude, perche' anche chiuderlo vorrebbe dire
+        # attendere. Si spegne da solo quando la ricerca finisce,
+        # o all'uscita dello strumento.
+        try { [void]$script:UpdPs.BeginStop($null, $null) } catch { }
     }
-    $res = Receive-Job -Job $job
-    Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
-    if (-not $res) {
-        return [pscustomobject]@{ Ok = $false; Conteggio = 0; Titoli = @(); Errore = 'Risposta vuota da Windows Update' }
-    }
-    return $res
+    $script:UpdCond = $null; $script:UpdPs = $null; $script:UpdRs = $null
+    if ($fatto -and $ris) { return $ris }
+    return [pscustomobject]@{ Ok=$false; Conteggio=0; Titoli=@()
+                              Errore=("Nessuna risposta entro {0} secondi" -f $TimeoutSec) }
 }
 
 # ------------------------------------------------------------
@@ -501,32 +460,7 @@ function Get-SysUpdate {
 #   nelle chiavi StartupApproved, dove il primo byte con il bit
 #   meno significativo a 1 indica "disattivato".
 # ------------------------------------------------------------
-function Get-StartupApprovato {
-    $stato = @{}
-    $chiavi = @(
-        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
-        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder',
-        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
-        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32',
-        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
-    )
-    foreach ($k in $chiavi) {
-        if (-not (Test-Path -LiteralPath $k -ErrorAction SilentlyContinue)) { continue }
-        $prop = $null
-        try { $prop = Get-ItemProperty -LiteralPath $k -ErrorAction Stop } catch { continue }
-        foreach ($p in $prop.PSObject.Properties) {
-            if ($p.Name -like 'PS*') { continue }
-            $v = $p.Value
-            if ($v -is [byte[]] -and $v.Length -gt 0) {
-                $stato[$p.Name] = (($v[0] -band 1) -eq 0)
-            }
-        }
-    }
-    return $stato
-}
-
 function Get-SysStartup {
-    $approvato = Get-StartupApprovato
     $out = @()
     $visti = @{}
     try {
@@ -538,9 +472,7 @@ function Get-SysStartup {
             $visti[$chiave] = $true
 
             $attivo = $true
-            if ($approvato.ContainsKey($s.Name)) { $attivo = [bool]$approvato[$s.Name] }
-            # Dove Windows registra "attivo/disattivato" per questa voce:
-            # serve a leggerne lo stato esatto e a cambiarlo.
+            # Dove Windows registra "attivo/disattivato" per questa voce.
             $app = Get-ApprovazioneAvvio -Origine $s.Location -Nome $s.Name -Comando $s.Command -Utente $s.User
             if ($app) {
                 $stato = Get-StatoApprovazione -Chiave $app.Chiave -Valore $app.Valore
@@ -552,8 +484,6 @@ function Get-SysStartup {
                 Origine = $s.Location
                 Utente  = $s.User
                 Attivo  = $attivo
-                Chiave  = $(if ($app) { $app.Chiave } else { $null })
-                Valore  = $(if ($app) { $app.Valore } else { $null })
             }
         }
     } catch { }
@@ -657,10 +587,9 @@ function Get-SysDeviceProblem {
     }
     $out = @()
     try {
-        $tutti = Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction Stop
-        foreach ($d in $tutti) {
+        $guasti = 'ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22 AND ConfigManagerErrorCode <> 45'
+        foreach ($d in (Get-CimInstance -ClassName Win32_PnPEntity -Filter $guasti -ErrorAction Stop)) {
             $c = [int]$d.ConfigManagerErrorCode
-            if ($c -eq 0 -or $c -eq 22 -or $c -eq 45) { continue }
             $motivo = ('codice {0}' -f $c)
             if ($descrizioni.ContainsKey($c)) { $motivo = $descrizioni[$c] }
             $out += [pscustomobject]@{
@@ -764,33 +693,44 @@ function Get-SysSpazioRecuperabile {
 #   controller, errori del file system. Vale la pena separarli
 #   dal rumore generico del registro eventi.
 # ------------------------------------------------------------
+$script:EventiDisco = @{
+    7   = 'settore danneggiato'
+    9   = 'timeout della periferica'
+    11  = 'errore del controller'
+    51  = 'errore di paging sul disco'
+    52  = 'il disco segnala un guasto imminente'
+    55  = 'file system danneggiato (serve chkdsk)'
+    98  = 'errore di metadati NTFS'
+    129 = 'reset del controller disco'
+    153 = 'richiesta di I/O riprovata'
+}
+
+# Basta un nome di origine che su questo PC non esiste (i driver Intel
+# cambiano da un modello all'altro) e Get-WinEvent rifiuta tutta la
+# ricerca: si chiedono solo quelle presenti.
+# Livelli 1-3: critico, errore, avviso. L'evento 98 esiste anche come
+# informazione, e li' dice che il volume e' integro.
+function Get-FiltroEventiDisco {
+    param([int]$Giorni = 30)
+    $origini = @(Get-WinEvent -ListProvider 'disk','Ntfs','Microsoft-Windows-Ntfs','volmgr','storahci','stornvme','iaStor*' `
+                              -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    return @{
+        LogName = 'System'; StartTime = (Get-Date).AddDays(-$Giorni); ProviderName = $origini
+        Id = [int[]]@($script:EventiDisco.Keys); Level = 1, 2, 3
+    }
+}
+
 function Get-SysDiskEvent {
     param([int]$Giorni = 30)
-    $inizio = (Get-Date).AddDays(-$Giorni)
-    $interessanti = @{
-        7   = 'settore danneggiato'
-        9   = 'timeout della periferica'
-        11  = 'errore del controller'
-        51  = 'errore di paging sul disco'
-        52  = 'il disco segnala un guasto imminente'
-        55  = 'file system danneggiato (serve chkdsk)'
-        98  = 'errore di metadati NTFS'
-        129 = 'reset del controller disco'
-        153 = 'richiesta di I/O riprovata'
-    }
     $out = @()
     try {
-        $ev = Get-WinEvent -FilterHashtable @{
-                  LogName = 'System'; StartTime = $inizio
-                  ProviderName = @('disk','Disk','Ntfs','volmgr','storahci','stornvme','iaStorAC')
-              } -MaxEvents 400 -ErrorAction Stop
-        $out = @($ev | Where-Object { $interessanti.ContainsKey([int]$_.Id) } |
-                 Group-Object Id | Sort-Object Count -Descending | ForEach-Object {
+        $ev = Get-WinEvent -FilterHashtable (Get-FiltroEventiDisco -Giorni $Giorni) -MaxEvents 400 -ErrorAction Stop
+        $out = @($ev | Group-Object Id | Sort-Object Count -Descending | ForEach-Object {
                      $p = $_.Group[0]
                      [pscustomobject]@{
                          Id        = [int]$p.Id
                          Conteggio = $_.Count
-                         Motivo    = $interessanti[[int]$p.Id]
+                         Motivo    = $script:EventiDisco[[int]$p.Id]
                          Ultimo    = $p.TimeCreated
                          Provider  = $p.ProviderName
                      }
@@ -872,7 +812,7 @@ function Get-SysBattery {
     try { $progetto = (Get-CimInstance -Namespace 'root\wmi' -ClassName BatteryStaticData -ErrorAction Stop | Select-Object -First 1).DesignedCapacity } catch { }
     try { $attuale  = (Get-CimInstance -Namespace 'root\wmi' -ClassName BatteryFullChargedCapacity -ErrorAction Stop | Select-Object -First 1).FullChargedCapacity } catch { }
 
-    # Molti firmware (fra cui questo Vivobook) non espongono le classi
+    # Molti firmware non espongono le classi
     # root\wmi della batteria. In quel caso si ripiega sul report di
     # powercfg, che legge gli stessi dati per altra via.
     $cicli = $null

@@ -104,7 +104,7 @@ log_write "System Toolbox $TB_VERSIONE avviato - utente $TB_USER - wsl=$TB_WSL c
 
 # Alla chiusura: report, JSON e pulizia della cache di prefetch.
 tb_chiudi() {
-    report_write
+    report_chiudi
     json_write
     prefetch_cleanup
     tb_cleanup
@@ -337,7 +337,6 @@ if [ "$AUTO" -eq 1 ]; then
         echo ""
         ui_title "Esecuzione automatica terminata"
         ui_dim "Log: $TB_LOG"
-        [ -n "$TB_REPORT" ] && ui_dim "Report: $TB_REPORT"
     fi
     exit "$TB_EXIT"
 fi
@@ -357,8 +356,8 @@ mostra_menu() {
     printf '     2)  Analisi rapida\n'
     echo ""
     printf '   %sPULIZIA%s\n' "$C_GREEN" "$C_OFF"
-    printf '     3)  Pulizia sicura            %sAPT, journal, cache utente, cestino%s\n' "$C_DIM" "$C_OFF"
-    printf '     4)  Pulizia avanzata          %spacchetti orfani, snap, kernel vecchi%s\n' "$C_DIM" "$C_OFF"
+    printf '     3)  Pulizia sicura            %sAPT, journal, miniature, cestino%s\n' "$C_DIM" "$C_OFF"
+    printf '     4)  Pulizia avanzata          %scache utente, pacchetti orfani, snap, kernel%s\n' "$C_DIM" "$C_OFF"
     echo ""
     printf '   %sRETE%s\n' "$C_GREEN" "$C_OFF"
     printf '     5)  Manutenzione rete         %sDNS e indirizzo IP%s\n' "$C_DIM" "$C_OFF"
@@ -391,7 +390,7 @@ while true; do
         2) analisi rapida;   ui_pause ;;
         3) esegui_insieme "Pulizia sicura" "$(task_set PuliziaSicura)" 0 ""; ui_pause ;;
         4) esegui_insieme "Pulizia avanzata" "$(task_set PuliziaAvanzata)" 0 \
-             "Queste operazioni rimuovono pacchetti dal sistema. L'elenco preciso di cio' che verra' rimosso viene mostrato prima di procedere, e il kernel in uso non viene mai toccato."
+             "Chiudi i programmi aperti prima di procedere: la loro cache viene svuotata. Queste operazioni rimuovono anche pacchetti dal sistema. L'elenco preciso di cio' che verra' rimosso viene mostrato prima di procedere, e il kernel in uso non viene mai toccato."
            ui_pause ;;
         5) esegui_insieme "Manutenzione rete" "$(task_set Rete)" 0 ""; ui_pause ;;
         6) esegui_insieme "Riavvio della gestione di rete" "$(task_set ReteRiavvio)" 0 \
@@ -413,7 +412,6 @@ while true; do
            log_write "Modalita simulazione: $TB_DRYRUN" "INFO" ;;
         0) log_write "Sessione terminata" "INFO"
            echo ""; ui_dim "Log salvato in: $TB_LOG"
-           [ -n "$TB_REPORT" ] && ui_dim "Report: $TB_REPORT"
            echo ""
            exit "$TB_EXIT" ;;
         *) echo ""; ui_warn "Scelta non riconosciuta."; sleep 1 ;;

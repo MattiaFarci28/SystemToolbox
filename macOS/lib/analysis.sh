@@ -77,6 +77,7 @@ macos_eol() {
         14)    echo "Sonoma|2026-09-01" ;;
         15)    echo "Sequoia|2027-09-01" ;;
         26)    echo "Tahoe|2028-09-01" ;;
+        27)    echo "Golden Gate|2029-09-01" ;;
         *)     echo "" ;;
     esac
 }
@@ -90,6 +91,18 @@ giorni_da_oggi() {
     [ -z "$t_target" ] && { echo ""; return; }
     t_oggi=$(date "+%s")
     echo $(( (t_target - t_oggi) / 86400 ))
+}
+
+# Stato del firewall: 0 spento, 1 o 2 acceso, vuoto se non si legge.
+# Da macOS 15 le impostazioni non stanno piu' nel file com.apple.alf:
+# Apple rimanda al comando socketfilterfw. Il file resta per i Mac
+# piu' vecchi, se il comando non risponde.
+TB_SOCKETFILTERFW=/usr/libexec/ApplicationFirewall/socketfilterfw
+firewall_stato() {
+    local s
+    s=$("$TB_SOCKETFILTERFW" --getglobalstate 2>/dev/null | sed -n 's/.*State = \([0-9]\).*/\1/p')
+    [ -n "$s" ] || s=$(defaults read /Library/Preferences/com.apple.alf globalstate 2>/dev/null)
+    printf '%s' "$s"
 }
 
 show_support() {
@@ -356,7 +369,7 @@ show_startup() {
             avviso_add "$totale elementi di avvio di terze parti: incidono su tempo di boot e memoria."
         fi
     fi
-    ui_dim "Gli elementi di login si controllano in Preferenze di Sistema, Utenti e Gruppi."
+    ui_wrap "Gli elementi di login si controllano in Impostazioni di Sistema, Generali, Elementi login (fino a macOS 12: Preferenze di Sistema, Utenti e Gruppi)." 3 "$C_DIM"
 }
 
 # ------------------------------------------------------------
@@ -427,7 +440,7 @@ show_security() {
         *)         ui_kvc "Gatekeeper" "$C_YELLOW" "${gk:-non leggibile}" ;;
     esac
 
-    fw=$(defaults read /Library/Preferences/com.apple.alf globalstate 2>/dev/null)
+    fw=$(firewall_stato)
     case "$fw" in
         1|2) ui_kvc "Firewall" "$C_GREEN" "attivo" ;;
         0)   ui_kvc "Firewall" "$C_YELLOW" "disattivato"

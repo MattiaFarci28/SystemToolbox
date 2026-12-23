@@ -52,6 +52,7 @@ public sealed class Misura {
     public List<FileGrande> Grandi = new List<FileGrande>();
     public bool Parziale;
     public double Secondi;
+    public long Ultimo;     // creazione o modifica piu' recente, come FILETIME
 }
 
 public static class Disco {
@@ -121,7 +122,7 @@ public static class Disco {
         for (int i = 0; i < n; i++) {
             fili[i] = new Thread(() => {
                 var byteMiei = new long[nomi.Count]; var fileMiei = new long[nomi.Count];
-                var grandiMiei = new List<FileGrande>(); var figli = new List<Nodo>();
+                var grandiMiei = new List<FileGrande>(); var figli = new List<Nodo>(); long ultimo = 0;
                 while (true) {
                     Nodo nodo;
                     lock (lavoro) {
@@ -130,7 +131,7 @@ public static class Disco {
                         nodo = lavoro.Pila.Pop(); lavoro.Attivi++;
                     }
                     figli.Clear();
-                    try { Visita(nodo, indice, piuLunga, grandi, soglia, ancheCloud, byteMiei, fileMiei, grandiMiei, figli); }
+                    try { Visita(nodo, indice, piuLunga, grandi, soglia, ancheCloud, byteMiei, fileMiei, grandiMiei, figli, ref ultimo); }
                     catch { }
                     if (secondiMax > 0 && orologio.Elapsed.TotalSeconds > secondiMax) { ris.Parziale = true; lavoro.Ferma = true; }
                     lock (lavoro) {
@@ -142,6 +143,7 @@ public static class Disco {
                 lock (ris) {
                     for (int k = 0; k < somme.Length; k++) { somme[k] += byteMiei[k]; conti[k] += fileMiei[k]; }
                     ris.Grandi.AddRange(grandiMiei);
+                    if (ultimo > ris.Ultimo) ris.Ultimo = ultimo;
                 }
             });
             fili[i].IsBackground = true;
@@ -159,15 +161,16 @@ public static class Disco {
     static string Pulisci(string p) { return (p ?? "").TrimEnd('\\'); }
 
     static void Visita(Nodo nodo, Dictionary<string, int> indice, int piuLunga, string grandi, long soglia, bool ancheCloud,
-                       long[] somme, long[] conti, List<FileGrande> trovati, List<Nodo> figli) {
+                       long[] somme, long[] conti, List<FileGrande> trovati, List<Nodo> figli, ref long ultimo) {
         Dati d;
         string prefisso = nodo.P.StartsWith("\\\\") ? "" : "\\\\?\\";
         IntPtr h = FindFirstFileExW(prefisso + nodo.P + "\\*", 1, out d, 0, IntPtr.Zero, 2);
         if (h == new IntPtr(-1)) return;
         try {
             do {
+                if (d.Nome == "." || d.Nome == "..") continue;
+                ultimo = Math.Max(ultimo, Math.Max(((long)d.Creato2 << 32) | d.Creato1, ((long)d.Scritto2 << 32) | d.Scritto1));
                 if ((d.Attributi & CARTELLA) != 0) {
-                    if (d.Nome == "." || d.Nome == "..") continue;
                     if ((d.Attributi & COLLEGAMENTO) != 0 && (d.Tag == JUNCTION || d.Tag == SIMBOLICO)) continue;
                     string p = nodo.P + "\\" + d.Nome;
                     int b = nodo.B, altro;
@@ -199,10 +202,18 @@ function Initialize-Disco {
 function Measure-FolderBytes {
     param([string]$Path)
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)) { return [long]0 }
+    return (Measure-FolderEta $Path).Byte
+}
+
+# Dimensione e data dell'elemento piu' recente che c'e' dentro. Se la
+# misura non riesce la cartella vale come appena usata.
+function Measure-FolderEta {
+    param([string]$Path)
     try {
         Initialize-Disco
-        return [long][ToolboxNativo.Disco]::Esegui($Path, $null, $null, 0, 0, $true).Totale
-    } catch { return [long]0 }
+        $m = [ToolboxNativo.Disco]::Esegui($Path, $null, $null, 0, 0, $true)
+        return [pscustomobject]@{ Byte = [long]$m.Totale; Ultimo = [datetime]::FromFileTime($m.Ultimo) }
+    } catch { return [pscustomobject]@{ Byte = [long]0; Ultimo = [datetime]::MaxValue } }
 }
 
 # Come sopra, ma con un tempo massimo: se scade, il valore e' un minimo.
@@ -224,15 +235,6 @@ function Measure-FolderBytesLimitato {
 # ------------------------------------------------------------
 #   Cartelle e file piu' grandi di una cartella
 # ------------------------------------------------------------
-function Get-SysGrandi {
-    param([string]$Radice = $env:USERPROFILE, [int]$SecondiMax = 60, [long]$SogliaFile = 100MB)
-    Initialize-Disco
-    $prime = @()
-    try { $prime = @((New-Object System.IO.DirectoryInfo($Radice)).EnumerateDirectories() | ForEach-Object { $_.FullName }) } catch { }
-    $m = [ToolboxNativo.Disco]::Esegui($Radice, [string[]]$prime, $Radice, $SogliaFile, $SecondiMax, $false)
-    return (ConvertTo-Grandi -Misura $m -Radice $Radice -SecondiMax $SecondiMax)
-}
-
 # Da una misura (anche di un albero piu' grande) all'elenco per la
 # cartella indicata. I punti di divisione piu' profondi si sommano
 # alla cartella di primo livello che li contiene.
@@ -335,15 +337,15 @@ function New-PianoOccupazione {
 
 # Quanto toglierebbe ogni operazione di pulizia: si eseguono davvero,
 # ma in simulazione, cosi' il numero e' quello che si avra'.
-# Escluse quelle che non si misurano in pochi secondi (DISM), quella
-# sconsigliata e Windows.old, che ha gia' la sua voce.
+# Escluse quella che non si misura in pochi secondi (DISM) e
+# Windows.old, che ha gia' la sua voce.
 function Get-SpazioPulibile {
     $viste = New-VociViste
     $gestore = $script:DetailHandler
     $script:DetailHandler = $null
     try {
         foreach ($t in (Get-TaskByCategory -Categoria 'Pulizia')) {
-            if ($t.Id -in @('clean_componentstore','clean_windowsold','clean_prefetch')) { continue }
+            if ($t.Id -in @('clean_componentstore','clean_windowsold')) { continue }
             $ctx = New-TaskContext -DryRun
             try { & $t.Azione $ctx | Out-Null } catch { continue }
             Remove-VociGiaViste -Risultato $ctx -Viste $viste

@@ -208,7 +208,7 @@ function Get-PaginaInizio {
         @('Analisi rapida', 'circa 20 secondi', 'Sistema, spazio, memoria, processi, servizi, sicurezza e batteria.', 'Avvia analisi rapida', 'analisi:rapida', 'E945'))) {
         $x += '<Border Padding="18,15" BorderBrush="@BORDO@" BorderThickness="' + $(if ($i) { '1,0,0,0' } else { '0' }) + '"><DockPanel LastChildFill="True">' +
               (Get-PulsanteXaml $a[3] $a[4] $a[5] ('DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,12,0,0" ' + $fermo)) +
-              '<StackPanel><WrapPanel><TextBlock FontSize="16" FontWeight="SemiBold" Text="' + $a[0] + '"/><TextBlock Style="{DynamicResource Min}" Margin="7,0,0,0" VerticalAlignment="Center" Text="' + $a[1] + '"/></WrapPanel>' +
+              '<StackPanel><WrapPanel><TextBlock Style="{DynamicResource H3}" Text="' + $a[0] + '"/><TextBlock Style="{DynamicResource Min}" Margin="7,0,0,0" VerticalAlignment="Center" Text="' + $a[1] + '"/></WrapPanel>' +
               '<TextBlock Style="{DynamicResource Sub}" Margin="0,7,0,0" Text="' + (Get-TestoXaml $a[2]) + '"/></StackPanel></DockPanel></Border>'
         $i++
     }
@@ -227,7 +227,7 @@ function Get-PaginaInizio {
     $x += '</UniformGrid>'
 
     # --- cosa vogliono dire i gruppi ---
-    $x += '<TextBlock Style="{DynamicResource H3}" Margin="0,0,0,6" Text="I gruppi di operazioni"/><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions>' + ('<RowDefinition Height="Auto"/>' * 4) + '</Grid.RowDefinitions>'
+    $x += '<TextBlock Style="{DynamicResource H3}" Margin="0,0,0,6" Text="I gruppi di operazioni"/><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions>' + ('<RowDefinition Height="Auto"/>' * $script:Livelli.Count) + '</Grid.RowDefinitions>'
     $i = 0
     foreach ($l in $script:Livelli.Keys) {
         $x += '<TextBlock Grid.Row="' + $i + '" FontWeight="SemiBold" Margin="0,3,18,3" Foreground="' + $script:Livelli[$l].Colore + '" Text="' + $script:Livelli[$l].Nome + '"/>' +
@@ -280,7 +280,7 @@ function Get-PaginaOperazioni {
     }
 
     # --- tabella ---
-    $col = '<Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/><ColumnDefinition Width="82"/></Grid.ColumnDefinitions>'
+    $col = '<Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/><ColumnDefinition Width="100"/></Grid.ColumnDefinitions>'
     $tit = 'FontSize="12" Foreground="@TESTO3@"'
     $x += '<Grid Margin="0,0,0,6">' + $col + '<TextBlock Grid.Column="1" ' + $tit + ' Text="Operazione"/><TextBlock Grid.Column="2" ' + $tit + ' HorizontalAlignment="Right" Text="' + $(if (($fine -or $corsa) -and -not $sim) { 'Liberato' } else { 'Spazio' }) + '"/>' +
           '<TextBlock Grid.Column="3" ' + $tit + ' HorizontalAlignment="Right" Text="' + $(if ($fine) { 'Durata' } elseif ($corsa) { 'Tempo' } else { 'Tempo stimato' }) + '"/></Grid>'
@@ -288,7 +288,7 @@ function Get-PaginaOperazioni {
         $e = $s.Esiti[$t.Id]
         if ($s.Fase -eq 'scelta') { $e = $null }
         $ora = ($corsa -and $s.OpCorrente -eq $t.Id -and -not $e)
-        $liv = Get-LivelloGui $t
+        $liv = $t.Livello
         if ($e) {
             $ico = switch ($e.Esito) { 'OK' { Get-IconaXaml 'E73E' '@OK@' } 'PARZIALE' { Get-IconaXaml 'E7BA' '@AVVISO@' } default { Get-IconaXaml 'E711' '@ROSSO@' } }
         } elseif ($ora) { $ico = Get-IconaXaml 'E72C' '@ACCENTOT@' 15 'x:Name="Gira" RenderTransformOrigin="0.5,0.5" HorizontalAlignment="Left"' }

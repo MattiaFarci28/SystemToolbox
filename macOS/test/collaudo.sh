@@ -65,7 +65,7 @@ for id in $(task_all_ids); do
     [ "$(task_registry | grep -c "^$id|")" -eq 1 ] || { ko "id duplicato: $id"; ERR=1; }
     [ "$(task_registry | grep "^$id|" | awk -F'|' '{print NF}')" -eq 8 ] || { ko "campi errati: $id"; ERR=1; }
     type "task_$id" >/dev/null 2>&1 || { ko "funzione mancante: task_$id"; ERR=1; }
-    case "$(task_field "$id" 4)" in sicuro|avanzato|riavvio|sconsigliato) ;; *) ko "livello ignoto: $id"; ERR=1 ;; esac
+    case "$(task_field "$id" 4)" in sicuro|avanzato|riavvio) ;; *) ko "livello ignoto: $id"; ERR=1 ;; esac
     case "$(task_field "$id" 5)" in ''|*[!0-9]*) ko "stima non numerica: $id"; ERR=1 ;; esac
 done
 [ "$ERR" -eq 0 ] && ok "struttura del registro integra"
@@ -73,7 +73,7 @@ done
 # funzioni definite ma non registrate
 ORF=0
 for f in $(declare -F | awk '{print $3}' | grep '^task_' \
-           | grep -vE '^task_(field|campo|exists|all_ids|ids_by_category|set|registry|stima_totale|serve_backup|reg_load)$'); do
+           | grep -vE '^task_(field|campo|exists|all_ids|set|registry|stima_totale|reg_load)$'); do
     task_exists "${f#task_}" || { ko "funzione orfana: $f"; ORF=1; }
 done
 [ "$ORF" -eq 0 ] && ok "nessuna funzione orfana"
@@ -86,6 +86,11 @@ for s in Consigliata PuliziaSicura PuliziaAvanzata Rete ReteReset ReteRiavvio Ag
     done
 done
 [ "$SET_ERR" -eq 0 ] && ok "insiemi predefiniti coerenti"
+FUORI=""
+for id in $(task_set PuliziaSicura) $(task_set Consigliata); do
+    [ "$(task_field "$id" 4)" = sicuro ] || FUORI="$FUORI $id"
+done
+check "pulizia sicura e consigliata: solo voci sicure" "$FUORI" ""
 
 # Ogni operazione termina con un "return" esplicito. Senza, l'esito
 # dipende dall'ultima riga: con "[ -d cartella ] && pulisci" una
@@ -240,7 +245,11 @@ report_write
 grep -q 'da pipe due' "$TB_REPORT" && ok "report: righe scritte in una sotto-shell presenti" || ko "report: righe di una sotto-shell perse"
 grep -q '<div class="pre">processo di prova' "$TB_REPORT" && ok "report: tabelle a larghezza fissa" || ko "report: tabelle mancanti"
 rm -rf "$TB_CACHE"; TB_CACHE=""
-rm -f "$TB_REPORT"; TB_REPORT=""
+check "report salvato: lo dice, e non su stdout" "$(report_chiudi 2>/dev/null)$(report_chiudi 2>&1 | grep -c 'Report: ')" "1"
+rm -f "$TB_REPORT"
+TB_REPORT="/tmp/tb_assente_$$/r.html"
+check "report non scrivibile: lo dice" "$(report_chiudi 2>&1 | grep -c 'Report non salvato')" "1"
+TB_REPORT=""
 
 TB_JSON=1; TB_JSON_OPS=""; TB_JSON_AVVISI=""
 json_op_add "prova_id" "Nome con \"virgolette\"" "OK" 1024 2 0
@@ -648,6 +657,24 @@ done
 check "passo riuscito" "$(diag_passo ok 'Rete' | grep -c 'Rete')" "1"
 check "il consiglio va a capo sotto" "$(diag_passo ko 'Rete' 'Riavvia il router' | grep -c 'Riavvia il router')" "1"
 grep -q 'D) diagnosi_guidata' toolbox.command && ok "voce D nel menu" || ko "voce D assente dal menu"
+
+# ------------------------------------------------------------
+titolo "Firewall e Xcode"
+FIN="/tmp/tb_fw_$$"; mkdir -p "$FIN"
+printf '#!/bin/bash\necho "Firewall is enabled. (State = 1)"\n' > "$FIN/fw"; chmod +x "$FIN/fw"
+check "firewall acceso" "$(TB_SOCKETFILTERFW="$FIN/fw"; firewall_stato)" "1"
+printf '#!/bin/bash\necho "Firewall is disabled. (State = 0)"\n' > "$FIN/fw"
+check "firewall spento" "$(TB_SOCKETFILTERFW="$FIN/fw"; firewall_stato)" "0"
+# Gli archivi di Xcode sono le versioni pubblicate: non si rigenerano.
+(
+    TB_HOME="$FIN/casa"; TB_DRYRUN=0
+    xcrun() { return 0; }; as_user() { return 0; }
+    mkdir -p "$TB_HOME/Library/Developer/Xcode/DerivedData/a" "$TB_HOME/Library/Developer/Xcode/Archives/mia.xcarchive"
+    task_clean_xcode >/dev/null 2>&1
+)
+[ -d "$FIN/casa/Library/Developer/Xcode/DerivedData/a" ] && ko "Xcode: DerivedData non svuotata" || ok "Xcode: DerivedData svuotata"
+[ -d "$FIN/casa/Library/Developer/Xcode/Archives/mia.xcarchive" ] && ok "Xcode: gli archivi restano" || ko "Xcode: archivi cancellati"
+rm -rf "$FIN"
 
 # ------------------------------------------------------------
 titolo "Programmi all'avvio e aggiornamenti (macOS)"

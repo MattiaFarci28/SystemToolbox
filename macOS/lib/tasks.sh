@@ -13,7 +13,7 @@
 #
 #     id|nome|categoria|livello|stima_sec|root|riavvio|descrizione
 #
-#   livello: sicuro | avanzato | riavvio | sconsigliato
+#   livello: sicuro | avanzato | riavvio
 #   root:    1 se l'operazione richiede privilegi, 2 se li usa
 #            quando ci sono (senza, fa solo la parte dell'utente)
 #   riavvio: 1 se ha effetto solo dopo il riavvio
@@ -43,7 +43,6 @@ maint_verifydisk|Verifica il volume di avvio|Manutenzione|sicuro|180|1|0|Control
 maint_spotlight|Reindicizza Spotlight|Manutenzione|avanzato|60|1|0|Ricostruisce l'indice di ricerca da zero. Risolve una ricerca che non trova nulla, ma per alcune ore il Mac sara' piu' lento e le ventole piu' attive.
 maint_brew_upgrade|Aggiorna i programmi di Homebrew|Manutenzione|avanzato|600|0|0|Aggiorna i programmi installati con Homebrew. Quelli indicati in app_escluse nel file di configurazione restano alla versione attuale.
 maint_updates|Installa gli aggiornamenti di macOS|Manutenzione|avanzato|1200|1|1|Scarica e installa gli aggiornamenti disponibili. Puo' richiedere molto tempo e riavviare il Mac.
-maint_purge|Libera la memoria inattiva (purge)|Manutenzione|sconsigliato|20|1|0|SCONSIGLIATO: svuota la cache disco della memoria. macOS la usa apposta per andare piu' veloce, e svuotarla peggiora le prestazioni finche' non si ricostruisce. Incluso solo per completezza.
 FINE
 }
 
@@ -137,16 +136,6 @@ task_all_ids() {
     for id in $TB_IDS; do printf '%s\n' "$id"; done
 }
 
-task_ids_by_category() {
-    task_reg_load
-    local id v
-    for id in $TB_IDS; do
-        v="TB_F3_${id}"
-        [ "${!v}" = "$1" ] && printf '%s\n' "$id"
-    done
-    return 0
-}
-
 task_set() {
     case "$1" in
         PuliziaSicura)   echo "clean_trash clean_crashreports clean_logs clean_browsercache clean_quicklook clean_mail" ;;
@@ -167,25 +156,6 @@ task_stima_totale() {
         tot=$(( tot + TB_CAMPO ))
     done
     echo "$tot"
-}
-
-# Serve un backup prima di procedere? Come su Windows: solo se
-# si tocca configurazione di sistema, non per i soli file cache.
-task_serve_backup() {
-    local id
-    for id in $1; do
-        task_campo "$id" 4
-        case "$TB_CAMPO" in
-            riavvio)  echo "si|stai per azzerare la configurazione di rete"; return ;;
-        esac
-    done
-    for id in $1; do
-        task_campo "$id" 4
-        if [ "$TB_CAMPO" = "avanzato" ]; then
-            echo "si|alcune operazioni toccano cache di sistema o l'indice di Spotlight"; return
-        fi
-    done
-    echo "no|le operazioni scelte rimuovono solo file che il sistema rigenera"
 }
 
 # ============================================================
@@ -330,7 +300,8 @@ task_clean_xcode() {
         return 0
     fi
     clear_folder_content "$dd" "Xcode DerivedData" 0
-    clear_folder_content "$TB_HOME/Library/Developer/Xcode/Archives" "Xcode Archives" 0
+    # Mai Xcode/Archives: contiene le versioni pubblicate delle app, con i
+    # simboli per leggerne gli arresti anomali. Non si rigenerano.
     if command -v xcrun >/dev/null 2>&1; then
         if [ "$TB_DRYRUN" -eq 1 ]; then
             ctx_note "xcrun simctl delete unavailable (simulazione)"
@@ -590,20 +561,6 @@ task_maint_updates() {
         ctx_note "Aggiornamenti installati"
     fi
     echo "$out" | grep -qi 'restart\|riavvi' && CTX_REBOOT=1
-    return 0
-}
-
-task_maint_purge() {
-    ctx_note "Attenzione: questa operazione tipicamente PEGGIORA le prestazioni."
-    if [ "$TB_DRYRUN" -eq 1 ]; then
-        ctx_note "purge (simulazione)"
-        return 0
-    fi
-    if as_root purge 2>/dev/null; then
-        ctx_note "Cache disco svuotata. macOS la ricostruira' rileggendo dal disco."
-    else
-        ctx_fail "Comando purge non disponibile"
-    fi
     return 0
 }
 

@@ -71,16 +71,6 @@ as_user() {
     fi
 }
 
-# Come as_root ma NON chiede mai la password: se i privilegi non
-# sono gia' disponibili fallisce in silenzio.
-# Serve nell'analisi e in ogni percorso di sola lettura, che non
-# devono mai bloccarsi su una richiesta di password.
-as_root_quiet() {
-    if [ "$(id -u)" -eq 0 ]; then "$@"; return $?; fi
-    command -v sudo >/dev/null 2>&1 || return 1
-    sudo -n "$@" 2>/dev/null
-}
-
 # Chiede la password una volta sola e la tiene viva finche' lo
 # script gira, invece di farla ricomparire a meta' lavoro.
 tb_need_root() {
@@ -293,35 +283,6 @@ FINEELENCO
     msg="$etichetta: $(format_bytes "$liberati") liberati, $rimossi elementi rimossi"
     [ "$bloccati" -gt 0 ] && msg="$msg, $bloccati in uso o protetti (saltati)"
     ctx_note "$msg"
-}
-
-# Rimuove i file che corrispondono a un pattern, senza toccare il resto.
-remove_matching() {
-    local dir="$1" pattern="$2" etichetta="${3:-$2}" usa_root="${4:-0}"
-    [ -d "$dir" ] || { ctx_note "$etichetta: percorso non presente"; return 0; }
-
-    local trovati
-    trovati=$(find "$dir" -maxdepth 1 -name "$pattern" 2>/dev/null | wc -l | tr -d ' ')
-    if [ "$trovati" -eq 0 ]; then
-        ctx_note "$etichetta: niente da rimuovere"
-        return 0
-    fi
-    local prima dopo
-    prima=$(bytes_of_path "$dir")
-    if [ "$TB_DRYRUN" -eq 1 ]; then
-        ctx_note "$etichetta: $trovati elementi (simulazione)"
-        return 0
-    fi
-    if [ "$usa_root" -eq 1 ]; then
-        as_root find "$dir" -maxdepth 1 -name "$pattern" -exec rm -rf -- {} + 2>/dev/null
-    else
-        find "$dir" -maxdepth 1 -name "$pattern" -exec rm -rf -- {} + 2>/dev/null
-    fi
-    dopo=$(bytes_of_path "$dir")
-    local lib=$((prima - dopo)); [ "$lib" -lt 0 ] && lib=0
-    CTX_BYTES=$((CTX_BYTES + lib))
-    CTX_ITEMS=$((CTX_ITEMS + trovati))
-    ctx_note "$etichetta: $(format_bytes "$lib") liberati, $trovati elementi"
 }
 
 # ============================================================

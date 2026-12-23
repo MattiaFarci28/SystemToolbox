@@ -7,8 +7,7 @@ Come far partire System Toolbox **da solo** senza doverti ricordare di lanciarlo
 Usa la modalità automatica (`--auto`, su Windows `-Auto`):
 
 1. analisi rapida;
-2. pulizia sicura e svuotamento della cache DNS
-   (su Windows anche rinnovo dell'indirizzo IP, che fa cadere la rete per un istante);
+2. pulizia sicura e svuotamento della cache DNS;
 3. salva un report e termina.
 
 Non fa domande, quindi esegue solo operazioni `[sicuro]`.
@@ -21,20 +20,34 @@ Per sapere com'è andata, apri il report o guarda il codice di uscita:
 
 ## Windows
 
-Apri il **Prompt dei comandi come amministratore** e incolla questa riga, sostituendo il percorso:
+Apri il **Prompt dei comandi come amministratore**.
+
+1. Copia lo strumento in `C:\Program Files`, sostituendo solo il primo percorso:
 
 ```bat
-schtasks /create /tn "System Toolbox" /sc weekly /d SUN /st 10:00 /rl highest /f /tr "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\percorso\SystemToolbox\Windows\Toolbox.ps1\" -Auto -Report \"C:\percorso\SystemToolbox\Windows\logs\ultimo.html\""
+robocopy "C:\percorso\SystemToolbox\Windows" "C:\Program Files\SystemToolbox" /E /XD logs
 ```
 
-Parte ogni domenica alle 10:00 e salva il report in `logs\ultimo.html`.
-Il testo dopo `/tr` non può superare i 262 caratteri: con un percorso molto lungo, sposta la cartella più in alto.
+2. Crea l'attività:
+
+```bat
+schtasks /create /tn "System Toolbox" /sc weekly /d SUN /st 10:00 /rl highest /f /tr "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\Program Files\SystemToolbox\Toolbox.ps1\" -Auto -Report \"C:\Program Files\SystemToolbox\logs\ultimo.html\""
+```
+
+Parte ogni domenica alle 10:00 e salva il report in `C:\Program Files\SystemToolbox\logs\ultimo.html`.
+
+**Perché la copia.** L'attività gira con i privilegi di amministratore senza chiedere conferma.
+In una cartella normale, come il Desktop, qualsiasi programma potrebbe modificare i file dello strumento
+e farli eseguire da amministratore. In `C:\Program Files` può scrivere solo un amministratore.
+Quando aggiorni lo strumento, ripeti il punto 1.
+
+Se avevi già creato l'attività con il percorso di un'altra cartella, i due comandi la sostituiscono.
 
 | Per | Comando |
 |---|---|
 | provarlo subito | `schtasks /run /tn "System Toolbox"` |
 | vederne lo stato | `schtasks /query /tn "System Toolbox"` |
-| toglierlo | `schtasks /delete /tn "System Toolbox" /f` |
+| toglierlo | `schtasks /delete /tn "System Toolbox" /f`, poi cancella `C:\Program Files\SystemToolbox` |
 
 ## macOS
 

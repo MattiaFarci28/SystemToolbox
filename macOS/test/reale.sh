@@ -68,7 +68,7 @@ case "$(uname -s)" in
         OPERAZIONI="clean_trash clean_crashreports clean_logs clean_browsercache clean_quicklook
                     clean_mail clean_cache_user clean_cache_system clean_snapshots clean_xcode
                     clean_devcache clean_homebrew clean_docker clean_fontcache net_flushdns
-                    maint_launchservices maint_verifydisk maint_purge"
+                    maint_launchservices maint_verifydisk"
         AVVIO="toolbox.command" ;;
     *)
         OPERAZIONI="clean_apt_cache clean_journal clean_cache_user clean_thumbnails clean_trash

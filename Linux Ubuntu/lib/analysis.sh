@@ -42,6 +42,7 @@ ubuntu_eol() {
         24.10) echo "2025-07-31|intermedia" ;;
         25.04) echo "2026-01-31|intermedia" ;;
         25.10) echo "2026-07-31|intermedia" ;;
+        26.10) echo "2027-07-31|intermedia" ;;
         *)     echo "" ;;
     esac
 }
@@ -651,7 +652,7 @@ show_recuperabile() {
     # --- home: qui nessuno dichiara niente, si misura ---
     local voce p et no
     for voce in \
-        "$TB_HOME/.cache|Cache utente|Rimovibile dalla pulizia sicura." \
+        "$TB_HOME/.cache|Cache utente|Rimovibile dalla pulizia avanzata." \
         "$TB_HOME/.local/share/Trash|Cestino|Rimovibile dalla pulizia sicura." \
         ; do
         p=$(echo "$voce" | cut -d'|' -f1)

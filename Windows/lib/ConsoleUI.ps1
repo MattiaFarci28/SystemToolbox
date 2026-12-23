@@ -899,7 +899,6 @@ function Show-TaskList {
             'Riavvio'  { $tag = '[riavvio] '; $col = 'Magenta' }
             default    { $tag = '[sicuro]  '; $col = 'DarkGray' }
         }
-        if ($t.ContainsKey('Sconsigliato') -and $t.Sconsigliato) { $tag = '[SCONSIG.]'; $col = 'Red' }
         $prefisso = '     - '
         if ($Numerati) { $prefisso = ('   {0,2})  ' -f $i) }
         Write-Host $prefisso -NoNewline
@@ -1188,7 +1187,7 @@ function Show-DiagnosiRete {
     $dns = $false
     try { $dns = ($null -ne (Resolve-DnsName -Name 'www.microsoft.com' -Type A -DnsOnly -ErrorAction Stop)) } catch { }
     if (-not $dns) {
-        Write-Passo ko 'La risoluzione dei nomi (DNS) non funziona' 'Internet c''e'', ma i nomi dei siti non vengono tradotti in indirizzi. Svuotare la cache DNS spesso risolve.'
+        Write-Passo ko 'La risoluzione dei nomi (DNS) non funziona' 'Internet c''e'', ma i nomi dei siti non vengono tradotti in indirizzi. Svuotare la cache DNS e chiedere di nuovo la configurazione al router spesso risolve.'
         $script:DiagProposta = 'RetePulizia'
         Write-Conclusione 'Problema di DNS.'
         return

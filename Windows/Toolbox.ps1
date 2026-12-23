@@ -1,18 +1,15 @@
 # ============================================================
 #   SYSTEM TOOLBOX - punto di ingresso
 #
-#   Unifica i vecchi ClearTEMP.bat e RefreshDNS.bat in un solo
-#   strumento con menu. La logica sta in lib\: qui c'e' solo
-#   l'orchestrazione e il menu console.
+#   La logica sta in lib\: qui ci sono solo l'avvio, il menu
+#   testuale e la modalita' automatica.
 #
 #   Uso:
-#     Toolbox.bat                 menu interattivo
+#     Toolbox.bat                 finestra grafica
+#     Toolbox.bat -Console        menu testuale
 #     Toolbox.bat -Auto           manutenzione consigliata, senza domande
 #     Toolbox.bat -DryRun         simulazione: non modifica nulla
 #     Toolbox.bat -Auto -DryRun   combinabili
-#
-#   Fase C: bastera' aggiungere lib\GuiUI.ps1 e uno switch -Gui
-#   qui sotto. Motore, task e analisi restano identici.
 # ============================================================
 
 [CmdletBinding()]
@@ -21,7 +18,6 @@ param(
     [switch]$DryRun,      # simula, non modifica nulla
     [switch]$NoElevate,   # non tentare l'elevazione automatica
     [switch]$Console,     # forza il menu testuale anche se la GUI e' disponibile
-    [switch]$Gui,         # forza la GUI (e' comunque il comportamento predefinito)
     [string]$Report,      # esporta il report: .md o .html
     [switch]$Json,        # stampa un riepilogo JSON invece dell'interfaccia
     [string]$Config,      # file di configurazione alternativo
@@ -359,8 +355,7 @@ function Invoke-Personalizzata {
 
 function Invoke-ManutenzioneConsigliata {
     param([switch]$SenzaConferma)
-    $tasks = @(Get-TaskSet -Nome 'PuliziaSicura') + @(Get-TaskSet -Nome 'RetePulizia')
-    return (Invoke-Insieme -Titolo 'Manutenzione consigliata' -Tasks $tasks -SenzaConferma:$SenzaConferma)
+    return (Invoke-Insieme -Titolo 'Manutenzione consigliata' -Tasks (Get-TaskSet -Nome 'Consigliata') -SenzaConferma:$SenzaConferma)
 }
 
 # ------------------------------------------------------------
@@ -447,6 +442,15 @@ function Show-NotificaWindows {
 #   MODALITA' NON INTERATTIVA
 # ============================================================
 
+# Salva il report chiesto con -Report e dice dove, o che non c'e'.
+function Save-ReportRichiesto {
+    if (-not $script:TB_REPORT) { return }
+    if (Export-Report) { Write-Dim ('Report: ' + $script:TB_REPORT); return }
+    $m = 'Report non salvato, non riesco a scrivere qui: ' + $script:TB_REPORT
+    Write-Err $m
+    Write-Log $m 'FAIL'
+}
+
 if ($Auto) {
     Write-Log 'Modalita automatica' 'STEP'
     if ($script:TB_JSON) {
@@ -454,19 +458,19 @@ if ($Auto) {
         # documento: si esegue in silenzio e si stampa solo il JSON.
         Invoke-Analisi -Rapida *> $null
         Invoke-ManutenzioneConsigliata -SenzaConferma *> $null
+        Save-ReportRichiesto *> $null
     } else {
         Invoke-Analisi -Rapida
         Invoke-ManutenzioneConsigliata -SenzaConferma | Out-Null
         Write-Host ''
         Write-Title 'Esecuzione automatica terminata'
         Write-Dim ('Log: ' + $LogPath)
-        if ($script:TB_REPORT) { Write-Dim ('Report: ' + $script:TB_REPORT) }
+        Save-ReportRichiesto
     }
     if ($script:AvvisiNuovi -gt 0) {
         Show-NotificaWindows ('{0} nuovi problemi rilevati: apri il report o il log.' -f $script:AvvisiNuovi)
     }
     Write-Log 'Fine modalita automatica' 'INFO'
-    Export-Report
     Write-Json
     exit (Get-EsitoCodice)
 }
@@ -499,7 +503,7 @@ function Show-Menu {
     Write-Host '     7)  Integrita'' del sistema       ' -NoNewline
     Write-Host 'punto di ripristino, SFC, DISM' -ForegroundColor DarkGray
     Write-Host '     8)  Manutenzione consigliata    ' -NoNewline
-    Write-Host 'pulizia sicura + refresh rete' -ForegroundColor DarkGray
+    Write-Host 'pulizia sicura + cache DNS' -ForegroundColor DarkGray
     Write-Host '     A)  Aggiorna tutto              ' -NoNewline
     Write-Host 'Windows Update e applicazioni (winget)' -ForegroundColor DarkGray
     Write-Host ''
@@ -508,7 +512,7 @@ function Show-Menu {
     Write-Host '     D)  Diagnosi guidata            ' -NoNewline
     Write-Host 'Internet, lentezza, disco pieno' -ForegroundColor DarkGray
     Write-Host '     V)  Programmi all''avvio         ' -NoNewline
-    Write-Host 'spegni o riattiva' -ForegroundColor DarkGray
+    Write-Host 'elenco, poi Impostazioni di Windows' -ForegroundColor DarkGray
     Write-Host '     L)  Apri la cartella dei log'
     Write-Host '     S)  Modalita'' simulazione: ' -NoNewline
     if ($script:Simula) { Write-Host 'ATTIVA' -ForegroundColor Magenta }
@@ -574,10 +578,9 @@ while ($true) {
         }
         '0' {
             Write-Log 'Sessione terminata' 'INFO'
-            Export-Report
             Write-Host ''
             Write-Dim ('Log salvato in: ' + $LogPath)
-            if ($script:TB_REPORT) { Write-Dim ('Report: ' + $script:TB_REPORT) }
+            Save-ReportRichiesto
             Write-Host ''
             exit (Get-EsitoCodice)
         }

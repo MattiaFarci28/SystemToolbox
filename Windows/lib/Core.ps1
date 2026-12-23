@@ -3,7 +3,7 @@
 #   Log, esecuzione dei task, helper di sistema.
 #
 #   Questo file NON conosce l'interfaccia utente: viene usato
-#   sia dal menu console sia (in seguito) dalla GUI WPF.
+#   sia dal menu console sia dalla finestra (WPF).
 #   L'unico punto di contatto con la UI e' Write-Detail, che
 #   si puo' reindirizzare con Set-DetailHandler.
 #
@@ -109,9 +109,8 @@ function Write-Log {
 
 # ============================================================
 #   PONTE VERSO LA UI
-#   La console imposta il proprio handler; la futura GUI
-#   impostera' il suo (append su una TextBox) senza toccare
-#   nulla del motore.
+#   Console e finestra impostano ognuna il proprio handler,
+#   senza toccare nulla del motore.
 # ============================================================
 
 function Set-DetailHandler {
@@ -303,7 +302,9 @@ function Invoke-Native {
             $exit = $p.ExitCode
         }
     } catch {
-        return [pscustomobject]@{ ExitCode = -1; Output = $_.Exception.Message; TimedOut = $false; Avviato = $false }
+        $motivo = $_.Exception.Message
+        Remove-Item -LiteralPath $tmpOut, $tmpErr -Force -ErrorAction SilentlyContinue
+        return [pscustomobject]@{ ExitCode = -1; Output = $motivo; TimedOut = $false; Avviato = $false }
     }
     $out = ''
     $codifica = 'Default'
@@ -321,8 +322,7 @@ function Invoke-LongNative {
     param(
         [Parameter(Mandatory=$true)][string]$File,
         [string[]]$Arguments = @(),
-        [int]$TimeoutSec = 1800,
-        [pscustomobject]$Ctx = $null
+        [int]$TimeoutSec = 1800
     )
     $tmpOut = [System.IO.Path]::GetTempFileName()
     $tmpErr = [System.IO.Path]::GetTempFileName()
@@ -349,7 +349,9 @@ function Invoke-LongNative {
         }
         if (-not $timedOut) { $p.WaitForExit(); $exit = $p.ExitCode }
     } catch {
-        return [pscustomobject]@{ ExitCode = -1; Output = $_.Exception.Message; TimedOut = $false; Avviato = $false }
+        $motivo = $_.Exception.Message
+        Remove-Item -LiteralPath $tmpOut, $tmpErr -Force -ErrorAction SilentlyContinue
+        return [pscustomobject]@{ ExitCode = -1; Output = $motivo; TimedOut = $false; Avviato = $false }
     }
     $sw.Stop()
     $out = ''
@@ -587,7 +589,12 @@ function Clear-FolderContent {
     param(
         [Parameter(Mandatory=$true)][string]$Path,
         [Parameter(Mandatory=$true)][pscustomobject]$Ctx,
-        [string]$Etichetta = ''
+        [string]$Etichetta = '',
+        # Lascia cio' che e' stato creato o modificato nelle ultime ore:
+        # in una cartella Temp puo' servire a un programma aperto o a
+        # un'installazione che aspetta il riavvio. Una cartella vale
+        # quanto il suo contenuto piu' recente, e si lascia intera.
+        [int]$OreMinime = 0
     )
     if (-not $Etichetta) { $Etichetta = $Path }
     # -ErrorAction sul Test-Path: su percorsi protetti (profili di
@@ -618,9 +625,13 @@ function Clear-FolderContent {
     $liberati = [long]0
     $rimossi  = 0
     $bloccati = 0
+    $recenti  = 0
+    $limite   = (Get-Date).AddHours(-$OreMinime)
 
     foreach ($v in $voci) {
         $dim = [long]0
+        $ultimo = $v.LastWriteTime
+        if ($v.CreationTime -gt $ultimo) { $ultimo = $v.CreationTime }
         $collegamento = [bool]($v.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
         try {
             if ($collegamento) {
@@ -628,11 +639,14 @@ function Clear-FolderContent {
                 # restituisce i byte della destinazione.
                 $dim = [long]0
             } elseif ($v.PSIsContainer) {
-                $dim = Measure-FolderBytes $v.FullName
+                $m = Measure-FolderEta $v.FullName
+                $dim = $m.Byte
+                if ($m.Ultimo -gt $ultimo) { $ultimo = $m.Ultimo }
             } else {
                 $dim = [long]$v.Length
             }
         } catch { }
+        if ($OreMinime -gt 0 -and $ultimo -gt $limite) { $recenti++; continue }
 
         if ($Ctx.DryRun) {
             $liberati += $dim; $rimossi++
@@ -658,6 +672,7 @@ function Clear-FolderContent {
         }
     }
 
+    if ($recenti -gt 0) { $Ctx.Note(('{0}: lasciati {1} elementi usati nelle ultime {2} ore' -f $Etichetta, $recenti, $OreMinime)) }
     if ($Ctx.DryRun) {
         $Ctx.Note(('{0}: {1} eliminabili (simulazione)' -f $Etichetta, (Format-Bytes $liberati)))
         $Ctx.Bytes += $liberati

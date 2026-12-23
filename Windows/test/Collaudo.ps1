@@ -79,7 +79,7 @@ $dupli = @($tutti | Group-Object { $_.Id } | Where-Object { $_.Count -gt 1 })
 if ($dupli.Count -eq 0) { Ok 'nessun id duplicato' } else { Ko ("id duplicati: $($dupli.Count)") }
 
 $setErr = 0
-foreach ($s in @('PuliziaSicura','PuliziaAvanzata','RetePulizia','ReteReset','Manutenzione')) {
+foreach ($s in @('Consigliata','PuliziaSicura','PuliziaAvanzata','RetePulizia','ReteReset','Manutenzione')) {
     foreach ($t in (Get-TaskSet -Nome $s)) {
         if (-not $t) { Ko ("insieme $s cita un id inesistente"); $setErr = 1 }
     }
@@ -89,9 +89,9 @@ if ($setErr -eq 0) { Ok 'insiemi predefiniti coerenti' }
 # si chiama "sicura" contiene solo voci [sicuro], e nessuna voce
 # [sicuro] puo' fermare servizi. Nasce da un errore vero: la cache
 # dei font era [sicuro] pur fermando il servizio FontCache.
-$fuori = @(Get-TaskSet -Nome 'PuliziaSicura' | Where-Object {
-    $_.Livello -ne 'Sicuro' -or ($_.ContainsKey('Sconsigliato') -and $_.Sconsigliato) })
+$fuori = @(Get-TaskSet -Nome 'PuliziaSicura' | Where-Object { $_.Livello -ne 'Sicuro' })
 Check 'Pulizia sicura contiene solo voci [sicuro]' (($fuori | ForEach-Object { $_.Id }) -join ' ') ''
+Check 'Manutenzione consigliata: pulizia sicura e cache DNS' (@(Get-TaskSet -Nome 'Consigliata' | Where-Object { $_.Categoria -ne 'Pulizia' } | ForEach-Object { $_.Id }) -join ' ') 'net_flushdns'
 $fermaServizi = @($tutti | Where-Object { $_.Livello -eq 'Sicuro' -and "$($_.Azione)" -match 'Stop-ServiceSet|Stop-Service\b' })
 Check 'nessuna voce [sicuro] ferma servizi' (($fermaServizi | ForEach-Object { $_.Id }) -join ' ') ''
 
@@ -163,6 +163,22 @@ if ($ctx.Bytes -gt 300000) { Ok ("byte liberati coerenti ($(Format-Bytes $ctx.By
 Remove-Item $sb -Recurse -Force -ErrorAction SilentlyContinue
 
 # ------------------------------------------------------------
+Titolo 'Comandi esterni e registro eventi'
+# Un programma che non parte non deve lasciare i due file temporanei.
+$prima = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'tmp*.tmp' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+foreach ($fn in 'Invoke-Native', 'Invoke-LongNative') {
+    Check "$fn`: programma assente" (& $fn -File 'tb_non_esiste.exe' -Arguments 'x').Avviato $false
+}
+$resti = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'tmp*.tmp' -File -ErrorAction SilentlyContinue |
+           Where-Object { $prima -notcontains $_.Name -and $_.Length -eq 0 -and $_.CreationTime -gt (Get-Date).AddSeconds(-20) })
+Check 'nessun file temporaneo rimasto' $resti.Count 0
+# La ricerca degli eventi del disco deve essere accettata da Windows:
+# "nessun evento" va bene, qualsiasi altro errore no.
+$errore = ''
+try { $null = Get-WinEvent -FilterHashtable (Get-FiltroEventiDisco) -MaxEvents 1 -ErrorAction Stop } catch { $errore = $_.FullyQualifiedErrorId }
+Check 'eventi del disco: ricerca valida' ($errore -replace '^NoMatchingEventsFound.*', '') ''
+
+# ------------------------------------------------------------
 Titolo 'Report e JSON'
 $script:TB_SISTEMA = 'sistema di prova'
 $script:TB_REPORT = Join-Path $env:TEMP ('tb_report_{0}.md' -f $PID)
@@ -170,14 +186,18 @@ $script:TB_REPBUF.Clear()
 Write-Section 'SEZIONE DI PROVA' | Out-Null
 Write-Kv 'Chiave' 'valore' | Out-Null
 Write-Warn 'un avviso' | Out-Null
-Export-Report
+Check 'il salvataggio dice di essere riuscito' (Export-Report) $true
 if ((Get-Content $script:TB_REPORT -Raw) -match '## SEZIONE DI PROVA') { Ok 'report Markdown generato dal rendering' } else { Ko 'report Markdown incompleto' }
 Remove-Item $script:TB_REPORT -Force -ErrorAction SilentlyContinue
 
 $script:TB_REPORT = Join-Path $env:TEMP ('tb_report_{0}.html' -f $PID)
-Export-Report
+$null = Export-Report
 if ((Get-Content $script:TB_REPORT -Raw) -match '<h2>SEZIONE DI PROVA</h2>') { Ok 'report HTML generato' } else { Ko 'report HTML incompleto' }
 Remove-Item $script:TB_REPORT -Force -ErrorAction SilentlyContinue
+foreach ($e in '.html', '.md') {
+    $script:TB_REPORT = Join-Path $env:TEMP ('tb_cartella_assente_{0}\r{1}' -f $PID, $e)
+    Check "report $e non scrivibile: lo si sa" (Export-Report) $false
+}
 $script:TB_REPORT = ''
 
 $script:TB_JSON = $true
@@ -306,6 +326,22 @@ Check 'la destinazione del collegamento resta intatta' (Test-Path -LiteralPath (
 Check 'la cartella da pulire e'' vuota' (@(Get-ChildItem -LiteralPath $pulire -Force).Count) 0
 Check 'anche i file in sola lettura sono rimossi' (Test-Path -LiteralPath $solaLettura) $false
 Check 'nessun errore' (@($c.Errors).Count) 0
+
+# Le cartelle Temp: cio' che e' dell'ultimo giorno resta. Conta anche
+# un file recente dentro una cartella vecchia, e un file con la data
+# di modifica vecchia ma appena copiato qui.
+$eta = Join-Path $radiceProva 'eta'
+New-Item -ItemType Directory -Path (Join-Path $eta 'vecchia\dentro'), (Join-Path $eta 'mista\dentro') -Force | Out-Null
+foreach ($n in 'vecchio.tmp', 'copiato.tmp', 'nuovo.tmp', 'vecchia\dentro\v.tmp', 'mista\dentro\n.tmp') { Set-Content -LiteralPath (Join-Path $eta $n) -Value 'x' }
+$ieri = (Get-Date).AddHours(-30)
+(Get-Item -LiteralPath (Join-Path $eta 'copiato.tmp')).LastWriteTime = $ieri
+foreach ($n in 'vecchio.tmp', 'vecchia\dentro\v.tmp', 'vecchia\dentro', 'vecchia', 'mista\dentro', 'mista') {
+    $i = Get-Item -LiteralPath (Join-Path $eta $n); $i.CreationTime = $ieri; $i.LastWriteTime = $ieri
+}
+$c = New-TaskContext
+Clear-FolderContent -Path $eta -Ctx $c -Etichetta 'prova' -OreMinime 24 *> $null
+Check 'Temp: restano gli elementi dell''ultimo giorno' (@(Get-ChildItem -LiteralPath $eta | ForEach-Object { $_.Name } | Sort-Object) -join ' ') 'copiato.tmp mista nuovo.tmp'
+Check 'Temp: contati solo quelli rimossi' $c.Items 2
 
 # Un file aperto non blocca il resto: si prosegue e si segnala.
 New-Item -ItemType Directory -Path (Join-Path $pulire 'cartella') -Force | Out-Null
@@ -442,6 +478,7 @@ try {
 # nel codice non resta nessuna scrittura nelle chiavi StartupApproved.
 $sorgAvvio = (@('lib\Analysis.ps1', 'lib\GuiUI.ps1', 'lib\GuiPagine.ps1', 'Toolbox.ps1') | ForEach-Object { Get-Content -LiteralPath (Join-Path $Radice $_) -Raw }) -join ''
 Check 'nessuna scrittura nel registro di avvio' ($sorgAvvio -match 'Set-AvvioAttivo|New-ItemProperty[^\r\n]*Voce') $false
+Check 'nessuna promessa di spegnere dal menu' ($sorgAvvio -match 'spegni o riattiva') $false
 Check 'pagina Impostazioni > App > Avvio' ($sorgAvvio -match "Start-Process 'ms-settings:startupapps'") $true
 
 # ------------------------------------------------------------
@@ -451,7 +488,9 @@ New-Item -ItemType Directory -Path (Join-Path $h 'con spazio'), (Join-Path $h 'a
 [IO.File]::WriteAllBytes((Join-Path $h 'con spazio\grande.bin'), (New-Object byte[] 300000))
 [IO.File]::WriteAllBytes((Join-Path $h 'altrove\fuori.bin'), (New-Object byte[] 500000))
 New-Item -ItemType Junction -Path (Join-Path $h 'con spazio\collegamento') -Target (Join-Path $h 'altrove') | Out-Null
-$g = Get-SysGrandi -Radice (Join-Path $h 'con spazio') -SecondiMax 10 -SogliaFile 100000
+Initialize-Disco
+$r = Join-Path $h 'con spazio'
+$g = ConvertTo-Grandi -Misura ([ToolboxNativo.Disco]::Esegui($r, $null, $r, 100000, 10, $false)) -Radice $r -SecondiMax 10
 Check 'il collegamento non viene seguito' ((@($g.File) | ForEach-Object { Split-Path -Leaf $_.Percorso }) -join '|') 'grande.bin'
 Check 'misura completa' $g.Parziale $false
 Remove-Item -LiteralPath $h -Recurse -Force -ErrorAction SilentlyContinue
@@ -543,6 +582,25 @@ foreach ($f in @('Common','Core','Disco','Tasks','Analysis','Monitor','ConsoleUI
     }
 }
 Check 'tutti i testi sono coperti' ($scoperte -join ', ') ''
+
+# ------------------------------------------------------------
+Titolo 'Chiamate alle funzioni dello strumento'
+# Un parametro tolto da una funzione ma rimasto in una chiamata si
+# scoprirebbe solo eseguendo quell'operazione.
+$nostre = @{}
+Get-ChildItem Function: | Where-Object { $_.ScriptBlock.File -like (Join-Path $Radice 'lib\*') } | ForEach-Object { $nostre[$_.Name] = $_ }
+$sbagliate = foreach ($file in @(Get-ChildItem -LiteralPath $Radice, (Join-Path $Radice 'lib') -Filter '*.ps1')) {
+    $albero = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+    foreach ($c in $albero.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        $nome = $c.GetCommandName()
+        if (-not $nome -or -not $nostre.ContainsKey($nome)) { continue }
+        foreach ($p in $c.CommandElements) {
+            if ($p -isnot [System.Management.Automation.Language.CommandParameterAst]) { continue }
+            if (@($nostre[$nome].Parameters.Keys | Where-Object { $_ -like ($p.ParameterName + '*') }).Count -eq 0) { '{0}:{1} {2} -{3}' -f $file.Name, $p.Extent.StartLineNumber, $nome, $p.ParameterName }
+        }
+    }
+}
+Check ('parametri esistenti nelle chiamate a {0} funzioni' -f $nostre.Count) ($sbagliate -join ' ; ') ''
 
 # ------------------------------------------------------------
 Titolo 'Misura del disco'
@@ -701,14 +759,16 @@ Check 'durate leggibili' ((3, 45, 60, 125, 119 | ForEach-Object { Format-Tempo $
 Titolo 'Monitor: il registratore'
 $f = Join-Path $env:TEMP ('tb_risorse_{0}.csv' -f $PID)
 $c1 = @{ Ora = (Get-Date).Date.AddHours(9); Cpu = 12.5; Ram = 50; Disco = 0; Giu = 1234567.75; Su = 0.5; Gpu = $null }
+$c1.Ora = (Get-Date).AddMinutes(-2)
 $c2 = $c1.Clone(); $c2.Ora = (Get-Date).AddHours(-30)
-Set-Content -LiteralPath $f -Encoding ASCII -Value @((Format-RigaRegistro $c2), (Format-RigaRegistro $c1), 'riga;rotta', '2026-12-03T10:00:00;1;2;3;4;5', '2026-12-03T10:00:00;1;x;3;4;5;6')
+$c3 = $c1.Clone(); $c3.Ora = (Get-Date).AddMinutes(-1)
+Set-Content -LiteralPath $f -Encoding ASCII -Value @((Format-RigaRegistro $c2), (Format-RigaRegistro $c1), (Format-RigaRegistro $c3), 'riga;rotta', '2026-12-03T10:00:00;1;2;3;4;5', '2026-12-03T10:00:00;1;x;3;4;5;6')
 $p = Import-Registro -File $f
-Check 'righe valide lette, rotte saltate' $p.Count 2
+Check 'righe valide lette, rotte saltate' $p.Count 3
 Check 'numeri e valori assenti conservati' ('{0}|{1}|{2}|{3}' -f ($p[1].Cpu -eq 12.5), ($p[1].Giu -eq 1234567.75), ($null -eq $p[1].Gpu), $p[1].Registrato) 'True|True|True|True'
-Check 'solo le ultime 24 ore' (Import-Registro -File $f -Da (Get-Date).AddHours(-24)).Count 1
+Check 'solo le ultime 24 ore' (Import-Registro -File $f -Da (Get-Date).AddHours(-24)).Count 2
 Limit-Registro -File $f
-Check 'il file tiene al massimo 24 ore' (Import-Registro -File $f).Count 1
+Check 'il file tiene al massimo 24 ore' (Import-Registro -File $f).Count 2
 Remove-Item -LiteralPath $f -Force
 Check 'file assente: nessuna lettura' (Import-Registro -File $f).Count 0
 # Il registratore vero, con letture ravvicinate su un file di prova.
@@ -768,9 +828,9 @@ try {
     Invoke-AzioneGui 'gruppo:Rete_Riavvio'; Invoke-AzioneGui 'gruppo:Rete_Riavvio'
     Check 'parziale, tutto, niente' @(Get-SelezioneGui).Count 0
     Invoke-AzioneGui 'preset:Consigliata'
-    Check 'selezione consigliata' @(Get-SelezioneGui).Count 11
+    Check 'selezione consigliata' @(Get-SelezioneGui).Count 8
     $s.ChkSimula.IsChecked = $true; Invoke-AzioneGui 'simula'
-    Check 'il pulsante dice che simula' ('{0}|{1}' -f $s.TxtEsegui.Text, $s.ChkRipristino.IsEnabled) 'Simula 11 operazioni|False'
+    Check 'il pulsante dice che simula' ('{0}|{1}' -f $s.TxtEsegui.Text, $s.ChkRipristino.IsEnabled) 'Simula 8 operazioni|False'
 
     # Ogni rimedio proposto deve portare a un'azione che esiste.
     $rotti = @()
@@ -803,7 +863,7 @@ try {
     Check 'la simulazione lascia le misure' ($s.Misure.ContainsKey('clean_wer')) $true
     Check 'il report arriva alla finestra' ($s.Report.Count -gt 0) $true
     $html = Join-Path $radFin 'report.html'
-    Export-ReportFinestra -Percorso $html
+    $null = Export-ReportFinestra -Percorso $html
     Check 'report esportato con il contenuto' ((Get-Content -LiteralPath $html -Raw -Encoding UTF8) -match 'Riepilogo') $true
 
     # Lo stesso giro senza simulazione, con operazioni di prova che

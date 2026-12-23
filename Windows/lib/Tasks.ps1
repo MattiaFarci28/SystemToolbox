@@ -9,9 +9,6 @@
 #     Sicuro   -> nessun effetto collaterale rilevante
 #     Avanzato -> impatto reale, richiede conferma esplicita
 #     Riavvio  -> ha effetto solo dopo il riavvio del PC
-#
-#   Sconsigliato = $true segnala un'operazione che si puo'
-#   eseguire ma che tipicamente NON conviene (vedi Prefetch).
 # ============================================================
 
 Set-StrictMode -Version 1.0
@@ -27,7 +24,7 @@ function Get-UserProfilePath {
     $out = @()
     try {
         # Il flag Special non basta: i profili dei servizi installati da
-        # terze parti (es. C:\Windows\ServiceProfiles\OpenVPNService)
+        # terze parti (es. C:\Windows\ServiceProfiles\NomeServizio)
         # risultano Special=False pur non essendo profili di persone.
         # Si escludono quindi tutti i percorsi dentro %WINDIR%.
         $out = @(Get-CimInstance -ClassName Win32_UserProfile -ErrorAction Stop |
@@ -119,10 +116,10 @@ $script:TaskRegistry = @(
     Nome      = 'Temp utente corrente'
     Categoria = 'Pulizia'
     Livello   = 'Sicuro'
-    Descrizione = 'Svuota la cartella temporanea dell''utente attualmente connesso.'
+    Descrizione = 'Svuota la cartella temporanea dell''utente attualmente connesso. Lascia i file dell''ultimo giorno, che un programma potrebbe usare ancora.'
     Azione = {
         param($ctx)
-        Clear-FolderContent -Path $env:TEMP -Ctx $ctx -Etichetta 'Temp utente'
+        Clear-FolderContent -Path $env:TEMP -Ctx $ctx -Etichetta 'Temp utente' -OreMinime 24
     }
 },
 @{
@@ -130,10 +127,10 @@ $script:TaskRegistry = @(
     Nome      = 'Temp di sistema'
     Categoria = 'Pulizia'
     Livello   = 'Sicuro'
-    Descrizione = 'Svuota C:\Windows\Temp.'
+    Descrizione = 'Svuota C:\Windows\Temp, tranne i file dell''ultimo giorno.'
     Azione = {
         param($ctx)
-        Clear-FolderContent -Path (Join-Path $env:WINDIR 'Temp') -Ctx $ctx -Etichetta 'Windows\Temp'
+        Clear-FolderContent -Path (Join-Path $env:WINDIR 'Temp') -Ctx $ctx -Etichetta 'Windows\Temp' -OreMinime 24
     }
 },
 @{
@@ -141,14 +138,14 @@ $script:TaskRegistry = @(
     Nome      = 'Temp e cache di tutti i profili'
     Categoria = 'Pulizia'
     Livello   = 'Sicuro'
-    Descrizione = 'Temp e INetCache di ogni profilo utente reale (profili di sistema esclusi).'
+    Descrizione = 'Temp e INetCache di ogni profilo utente reale (profili di sistema esclusi). In Temp restano i file dell''ultimo giorno.'
     Azione = {
         param($ctx)
         $profili = Get-UserProfilePath
         if ($profili.Count -eq 0) { $ctx.Fail('Nessun profilo utente individuato'); return }
         foreach ($p in $profili) {
             $nome = Split-Path $p -Leaf
-            Clear-FolderContent -Path (Join-Path $p 'AppData\Local\Temp') -Ctx $ctx -Etichetta ('Temp di ' + $nome)
+            Clear-FolderContent -Path (Join-Path $p 'AppData\Local\Temp') -Ctx $ctx -Etichetta ('Temp di ' + $nome) -OreMinime 24
             Clear-FolderContent -Path (Join-Path $p 'AppData\Local\Microsoft\Windows\INetCache') -Ctx $ctx -Etichetta ('INetCache di ' + $nome)
         }
     }
@@ -464,7 +461,7 @@ $script:TaskRegistry = @(
         param($ctx)
         if ($ctx.DryRun) {
             $ctx.Note('Analisi archivio componenti (sola lettura)...')
-            $r = Invoke-LongNative -File 'dism.exe' -Arguments @('/Online','/Cleanup-Image','/AnalyzeComponentStore') -TimeoutSec 900 -Ctx $ctx
+            $r = Invoke-LongNative -File 'dism.exe' -Arguments @('/Online','/Cleanup-Image','/AnalyzeComponentStore') -TimeoutSec 900
             foreach ($riga in ($r.Output -split "`r?`n")) {
                 if ($riga -match 'Reclaimable|recuperabil|Component Store Cleanup|Pulizia') { $ctx.Note($riga.Trim()) }
             }
@@ -472,7 +469,7 @@ $script:TaskRegistry = @(
         }
         $prima = Get-FreeSpace
         $ctx.Note('Avvio pulizia archivio componenti: puo'' richiedere parecchi minuti...')
-        $r = Invoke-LongNative -File 'dism.exe' -Arguments @('/Online','/Cleanup-Image','/StartComponentCleanup') -TimeoutSec 2400 -Ctx $ctx
+        $r = Invoke-LongNative -File 'dism.exe' -Arguments @('/Online','/Cleanup-Image','/StartComponentCleanup') -TimeoutSec 2400
         if ($r.TimedOut) { $ctx.Fail('DISM interrotto per timeout'); return }
         if ($r.ExitCode -ne 0) { $ctx.Fail(('DISM ha restituito il codice {0}' -f $r.ExitCode)); return }
         $dopo = Get-FreeSpace
@@ -627,7 +624,7 @@ $script:TaskRegistry = @(
         $ctx.Note('Rimozione tramite Pulizia disco di Windows, puo'' richiedere parecchi minuti...')
         try {
             New-ItemProperty -LiteralPath $chiave -Name $valore -Value 2 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
-            $r = Invoke-LongNative -File 'cleanmgr.exe' -Arguments @(('/sagerun:{0}' -f $profilo)) -TimeoutSec 1800 -Ctx $ctx
+            $r = Invoke-LongNative -File 'cleanmgr.exe' -Arguments @(('/sagerun:{0}' -f $profilo)) -TimeoutSec 1800
             if (-not $r.Avviato) { $ctx.Fail('Pulizia disco non avviabile') }
         } catch {
             $ctx.Fail('Pulizia disco non configurabile: ' + $_.Exception.Message)
@@ -645,19 +642,6 @@ $script:TaskRegistry = @(
             $ctx.Items++
             $ctx.Note(('Windows.old rimossa: {0} liberati' -f (Format-Bytes $lib)))
         }
-    }
-},
-@{
-    Id        = 'clean_prefetch'
-    Nome      = 'Prefetch'
-    Categoria = 'Pulizia'
-    Livello   = 'Avanzato'
-    Sconsigliato = $true
-    Descrizione = 'SCONSIGLIATO: cancellare il Prefetch RALLENTA i primi avvii di sistema e applicazioni finche'' Windows non ricostruisce i profili. Recupera pochi MB. Incluso solo per completezza.'
-    Azione = {
-        param($ctx)
-        $ctx.Note('Attenzione: questa operazione peggiora temporaneamente i tempi di avvio.')
-        Clear-FolderContent -Path (Join-Path $env:WINDIR 'Prefetch') -Ctx $ctx -Etichetta 'Prefetch'
     }
 },
 
@@ -907,7 +891,7 @@ $script:TaskRegistry = @(
         if ($ctx.DryRun) { $ctx.Note('sfc /scannow (simulazione)'); return }
         $ctx.Note('Avvio di sfc /scannow, attendere...')
         $da = Get-PosizioneCbs
-        $r = Invoke-LongNative -File 'sfc.exe' -Arguments @('/scannow') -TimeoutSec 2400 -Ctx $ctx
+        $r = Invoke-LongNative -File 'sfc.exe' -Arguments @('/scannow') -TimeoutSec 2400
         if ($r.TimedOut) { $ctx.Fail('SFC interrotto per timeout'); return }
         $e = Get-EsitoSfc (Read-CbsDa -Posizione $da -Attesa '\[SR\] (Verify|Repair) complete')
         if (-not $e) {
@@ -932,7 +916,7 @@ $script:TaskRegistry = @(
         if ($ctx.DryRun) { $ctx.Note('DISM /RestoreHealth (simulazione)'); return }
         $ctx.Note('Avvio di DISM /RestoreHealth, puo'' richiedere parecchi minuti...')
         $da = Get-PosizioneCbs
-        $r = Invoke-LongNative -File 'dism.exe' -Arguments @('/Online','/Cleanup-Image','/RestoreHealth') -TimeoutSec 3600 -Ctx $ctx
+        $r = Invoke-LongNative -File 'dism.exe' -Arguments @('/Online','/Cleanup-Image','/RestoreHealth') -TimeoutSec 3600
         if ($r.TimedOut) { $ctx.Fail('DISM interrotto per timeout'); return }
         $e = Get-EsitoDism (Read-CbsDa -Posizione $da -Attesa 'Total Detected Corruption')
         if ($r.ExitCode -eq 0) {
@@ -1039,7 +1023,7 @@ $script:TaskRegistry = @(
         foreach ($p in $daFare) {
             $ctx.Note(('Aggiornamento di {0}...' -f $p.Nome))
             $u = Invoke-LongNative -File $wg.Source -Arguments @('upgrade','--id',$p.Id,'--exact','--silent',
-                    '--accept-package-agreements','--accept-source-agreements','--disable-interactivity') -TimeoutSec 1800 -Ctx $ctx
+                    '--accept-package-agreements','--accept-source-agreements','--disable-interactivity') -TimeoutSec 1800
             $hex = Format-CodiceUscita $u.ExitCode
             if ($u.TimedOut)          { $ctx.Fail(('{0}: interrotto per timeout' -f $p.Nome)) }
             elseif ($u.ExitCode -eq 0) { $ctx.Items++ }
@@ -1073,8 +1057,8 @@ $script:Stime = @{
     'clean_deliveryopt'    = 10;   'clean_fontcache'      = 20
     'clean_browsercache'   = 45;   'clean_thumbcache'     = 25
     'clean_wucache'        = 60;   'clean_componentstore' = 900
-    'clean_prefetch'       = 5;    'clean_appcache'       = 60
-    'clean_devcache'       = 90;   'clean_windowsold'     = 600
+    'clean_appcache'       = 60;   'clean_devcache'       = 90
+    'clean_windowsold'     = 600
     'net_flushdns'         = 3;    'net_arpcache'         = 3
     'net_renew'            = 25;   'net_registerdns'      = 5
     'net_winsock'          = 5;    'net_ipreset'          = 10
@@ -1153,6 +1137,7 @@ function Get-TaskSet {
         'PuliziaAvanzata' { @('clean_browsercache','clean_appcache','clean_devcache',
                               'clean_thumbcache','clean_fontcache','clean_wucache',
                               'clean_windowsold','clean_componentstore') }
+        'Consigliata'     { @(Get-TaskSet -Nome 'PuliziaSicura' | ForEach-Object { $_.Id }) + 'net_flushdns' }
         'RetePulizia'     { @('net_flushdns','net_arpcache','net_renew','net_registerdns') }
         'ReteReset'       { @('net_winsock','net_ipreset','net_ipv6reset') }
         'Manutenzione'    { @('maint_restorepoint','maint_retrim','maint_sfc','maint_dism_restore') }

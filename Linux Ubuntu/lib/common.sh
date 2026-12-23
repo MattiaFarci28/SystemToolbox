@@ -48,7 +48,6 @@ CFG_avvii_avviso=12
 CFG_uptime_avviso_giorni=7
 CFG_log_da_conservare=15
 CFG_colori=auto
-CFG_lingua=it
 CFG_cornici=ascii              # ascii | utf8
 CFG_analisi_aggiornamenti=si   # si | no
 CFG_cache_aggiornamenti_ore=6
@@ -90,8 +89,6 @@ cfg_load() {
                 printf -v "CFG_$k" '%s' "$((10#$v))" ;;
             colori)
                 case "$v" in auto|si|no|daltonici) printf -v "CFG_$k" '%s' "$v" ;; esac ;;
-            lingua)
-                case "$v" in it|en) printf -v "CFG_$k" '%s' "$v" ;; esac ;;
             cornici)
                 case "$v" in ascii|utf8) printf -v "CFG_$k" '%s' "$v" ;; esac ;;
             simboli)
@@ -413,6 +410,19 @@ report_write() {
         *.html|*.htm) report_write_html "$dest" ;;
         *)            report_write_md "$dest" ;;
     esac
+}
+
+# Alla chiusura: salva il report e dice dove, o che non c'e'. Il
+# messaggio non va su stdout, che con --json contiene solo il JSON.
+report_chiudi() {
+    [ -z "$TB_REPORT" ] && return 0
+    if report_write 2>/dev/null; then
+        ui_dim "Report: $TB_REPORT" >&2
+    else
+        ui_err "Report non salvato, non riesco a scrivere qui: $TB_REPORT" >&2
+        log_write "Report non salvato: $TB_REPORT" "FAIL"
+    fi
+    return 0
 }
 
 report_write_md() {

@@ -54,6 +54,7 @@ Qui c'è, per ogni comando, la pagina su cui è stato controllato.
 | `needrestart -b` | servizi da riavviare | ✓ | [needrestart(1)](https://manpages.ubuntu.com/manpages/noble/en/man1/needrestart.1.html) |
 | `shutdown -r` | riavvio | ✓ | [shutdown(8)](https://manpages.ubuntu.com/manpages/noble/en/man8/shutdown.8.html) |
 | `timeout` | tempo massimo per timeshift e la ricerca dei file grandi | ✓ | [timeout(1)](https://manpages.debian.org/bookworm/coreutils/timeout.1.en.html) |
+| `Exec` nei file `.desktop` | percorsi con spazi fra virgolette | ✎ | [Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry-spec/latest/exec-variables.html) |
 | `crontab` | esecuzione automatica | ✓ | [crontab(5)](https://manpages.debian.org/bookworm/cron/crontab.5.en.html) |
 | bash: `${var//cerca/sostituisci}` con `&` | protezione dei report HTML | ✎ | [bash(1), patsub_replacement](https://manpages.debian.org/bookworm/bash/bash.1.en.html) |
 | `systemctl`, `systemd-analyze`, `ip`, `ufw`, `sensors`, `timeshift`, `gsettings`, `zenity`, `lsblk`, `findmnt` | analisi (sola lettura) e finestre | … | |
@@ -75,13 +76,15 @@ l'unica fonte ufficiale è il manuale presente sul Mac (`man nome-comando`).
 | `lsregister` | ricostruisce il database "Apri con" | ⚠ | strumento interno di macOS, senza manuale |
 | `df` su APFS | percentuale del disco: occupato = totale − libero | ✎ | [Condivisione dello spazio fra volumi APFS](https://support.apple.com/guide/mac-help/mac-shares-space-apfs-volumes-sysp560a2952/mac) |
 | `nslookup -timeout -retry` | prova del DNS con tempo massimo | ✓ | [nslookup(1), BIND](https://manpages.debian.org/bookworm/bind9-dnsutils/nslookup.1.en.html); da confermare sul manuale del Mac |
+| `socketfilterfw --getglobalstate` | stato del firewall: da macOS 15 non si legge più dal file `com.apple.alf` | ✎ | [macOS 15 Release Notes, Application Firewall](https://developer.apple.com/documentation/macos-release-notes/macos-15-release-notes) |
 | `launchd`, `StartCalendarInterval` | esecuzione automatica | ✓ | [Scheduling Timed Jobs](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html) |
-| `tmutil`, `diskutil`, `mdutil`, `atsutil`, `qlmanage`, `dscacheutil`, `launchctl`, `purge`, `pmset`, `defaults`, `sips`, `iconutil`, `fdesetup`, `spctl`, `csrutil`, `system_profiler`, `sw_vers`, `xcrun simctl` | vari | … | manuale sul Mac |
+| `tmutil`, `diskutil`, `mdutil`, `atsutil`, `qlmanage`, `dscacheutil`, `launchctl`, `pmset`, `defaults`, `sips`, `iconutil`, `fdesetup`, `spctl`, `csrutil`, `system_profiler`, `sw_vers`, `xcrun simctl` | vari | … | manuale sul Mac |
 
 ## Windows
 
 | Comando | Uso | Stato | Fonte |
 |---|---|:---:|---|
+| date di fine supporto | tabella delle versioni di Windows 11 | ✓ | [Windows 11 release information](https://learn.microsoft.com/windows/release-health/windows11-release-information) |
 | `Clear-RecycleBin` | cestino dell'utente corrente | ✎ | [Clear-RecycleBin](https://learn.microsoft.com/powershell/module/microsoft.powershell.management/clear-recyclebin?view=powershell-5.1) |
 | `Checkpoint-Computer` | punto di ripristino, al massimo uno ogni 24 ore | ✎ | [Checkpoint-Computer](https://learn.microsoft.com/powershell/module/microsoft.powershell.management/checkpoint-computer?view=powershell-5.1) |
 | `Delete-DeliveryOptimizationCache` | cache Delivery Optimization | ✓ | [Delete-DeliveryOptimizationCache](https://learn.microsoft.com/powershell/module/deliveryoptimization/delete-deliveryoptimizationcache) |
@@ -118,5 +121,7 @@ l'unica fonte ufficiale è il manuale presente sul Mac (`man nome-comando`).
 | `BatteryStatus`, `BatteryFullChargedCapacity` in `root\wmi` | monitor: consumo e ricarica in watt, solo lettura | ⚠ | Windows le fornisce, ma non hanno una pagina di riferimento |
 | Segoe Fluent Icons, Segoe MDL2 Assets | icone della finestra | ✓ | [Windows 11](https://learn.microsoft.com/windows/apps/design/style/segoe-fluent-icons-font), [Windows 10](https://learn.microsoft.com/windows/apps/design/style/segoe-ui-symbol-font) |
 | `PowerShell.BeginStop()` | tempo massimo della ricerca degli aggiornamenti | ✎ | [PowerShell.Stop](https://learn.microsoft.com/dotnet/api/system.management.automation.powershell.stop), [PowerShell.BeginStop](https://learn.microsoft.com/dotnet/api/system.management.automation.powershell.beginstop) |
+| `robocopy /E /XD` | copia in `C:\Program Files` per l'esecuzione automatica | ✓ | [robocopy](https://learn.microsoft.com/windows-server/administration/windows-commands/robocopy) |
+| `Get-WinEvent -FilterHashtable` | eventi del disco: solo origini presenti e livelli da critico ad avviso | ✎ | [Get-WinEvent](https://learn.microsoft.com/powershell/module/microsoft.powershell.diagnostics/get-winevent?view=powershell-5.1) |
 | `schtasks /create` | esecuzione automatica | ✓ | [schtasks create](https://learn.microsoft.com/windows-server/administration/windows-commands/schtasks-create) |
 | `Get-NetIPAddress`, `Get-PhysicalDisk`, `Get-CimInstance`, `powercfg /batteryreport`, chiavi del riavvio in sospeso | analisi (sola lettura) | … | |

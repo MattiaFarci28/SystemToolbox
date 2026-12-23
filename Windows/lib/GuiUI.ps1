@@ -389,7 +389,7 @@ try {
         if ($ForegroundColor) { $colore = [string]$ForegroundColor }
         # I titoli delle sezioni dicono a che punto e' l'analisi.
         if ($testo -cmatch '^  \[([A-Z][^\]]{3,})\]$') {
-            $n = $matches[1].ToLower()
+            $n = $matches[1].ToLower().Replace('smart', 'SMART').Replace('cpu', 'CPU')
             $sync.Coda.Enqueue(@{ Tipo = 'sezione'; Nome = ($n.Substring(0, 1).ToUpper() + $n.Substring(1)) })
         }
         $sync.Coda.Enqueue(@{ Tipo = 'seg'; Testo = $testo; Colore = $colore; ACapo = (-not $NoNewline) })
@@ -874,7 +874,7 @@ $script:Xaml = @'
           <Border BorderBrush="@BORDO@" BorderThickness="0,0,0,1" Padding="16,12,16,10">
             <StackPanel>
               <StackPanel Orientation="Horizontal">
-                <Button x:Name="BtnConsigliata" Tag="preset:Consigliata" ToolTip="Pulizia sicura e rete: la manutenzione di routine, ogni una o due settimane">
+                <Button x:Name="BtnConsigliata" Tag="preset:Consigliata" ToolTip="Pulizia sicura e cache DNS: la manutenzione di routine, ogni una o due settimane">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE735;" Style="{StaticResource Ico}" FontSize="13"/><TextBlock Text="Selezione consigliata" Margin="8,0,0,0"/></StackPanel>
                 </Button>
                 <Button x:Name="BtnNessuna" Tag="preset:Nessuna" Content="Deseleziona tutto" Style="{StaticResource Link}" Margin="14,0,0,0"/>
@@ -958,7 +958,7 @@ $script:Xaml = @'
           <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-          <TextBlock x:Name="TxtConteggio" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="TxtConteggio" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="TxtStato" FontSize="12" Foreground="@TESTO2@" TextWrapping="Wrap"/>
         </StackPanel>
         <CheckBox x:Name="ChkRipristino" Grid.Column="1" Tag="aggiorna" Margin="0,0,20,0">
@@ -1040,15 +1040,8 @@ $script:Livelli = [ordered]@{
     Sicuro       = @{ Nome = 'Sicure';       Uno = 'sicura';       Colore = '@OK@';      Frase = 'Cancellano solo file che Windows ricrea da solo. Si possono eseguire quando si vuole.' }
     Avanzato     = @{ Nome = 'Avanzate';     Uno = 'avanzata';     Colore = '@AVVISO@';  Frase = 'Hanno effetti collaterali: chiudono Esplora risorse, fermano servizi o durano decine di minuti. Chiedono conferma.' }
     Riavvio      = @{ Nome = 'Con riavvio';  Uno = 'con riavvio';  Colore = '@RIAVVIO@'; Frase = 'Hanno effetto dopo il riavvio. Servono a riparare una rete rotta, non come manutenzione periodica.' }
-    Sconsigliato = @{ Nome = 'Sconsigliate'; Uno = 'sconsigliata'; Colore = '@ROSSO@';   Frase = 'C''e'' solo il Prefetch: cancellarlo rallenta i primi avvii e recupera pochi MB.' }
 }
 $script:Categorie = [ordered]@{ Pulizia = 'E74D'; Rete = 'E774'; Manutenzione = 'E90F'; Aggiornamenti = 'E895' }
-
-function Get-LivelloGui {
-    param($Task)
-    if ($Task.ContainsKey('Sconsigliato') -and $Task.Sconsigliato) { return 'Sconsigliato' }
-    return [string]$Task.Livello
-}
 
 # ============================================================
 #   OUTPUT
@@ -1308,7 +1301,6 @@ function Set-SelezioneGui {
 
 function Get-PresetGui {
     param([string]$Nome)
-    if ($Nome -eq 'Consigliata') { return @(@(Get-TaskSet -Nome 'PuliziaSicura') + @(Get-TaskSet -Nome 'RetePulizia') | ForEach-Object { $_.Id }) }
     return @(Get-TaskSet -Nome $Nome | ForEach-Object { $_.Id })
 }
 
@@ -1566,7 +1558,7 @@ function Initialize-ElencoGui {
         $x += '<StackPanel x:Name="Cat_' + $categoria + '"><StackPanel Orientation="Horizontal" Margin="8,14,0,5">' + (Get-IconaXaml $script:Categorie[$categoria] '@TESTO2@' 15) + '<TextBlock FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" Text="' + $categoria + '"/></StackPanel>'
         $tutte = @(Get-TaskByCategory -Categoria $categoria)
         foreach ($l in $script:Livelli.Keys) {
-            $del = @($tutte | Where-Object { (Get-LivelloGui $_) -eq $l })
+            $del = @($tutte | Where-Object { $_.Livello -eq $l })
             if ($del.Count -eq 0) { continue }
             $k = $categoria + '_' + $l
             $s.IdsGruppo[$k] = @($del | ForEach-Object { $_.Id })
@@ -1859,10 +1851,7 @@ function Export-ReportGui {
     $dlg.InitialDirectory = (Join-Path $s.Radice 'logs')
     if ($dlg.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
 
-    # Una copia: un lavoro in corso puo' aggiungere righe mentre si scrive.
-    Export-ReportFinestra -Percorso $dlg.FileName
-
-    if (Test-Path -LiteralPath $dlg.FileName) {
+    if (Export-ReportFinestra -Percorso $dlg.FileName) {
         if (Show-MessaggioGui -Titolo 'Report esportato' -Pulsanti YesNo -Si 'Apri' -No 'Chiudi' -Testo ('Salvato in ' + $dlg.FileName)) {
             Start-Process $dlg.FileName
         }
@@ -1874,10 +1863,11 @@ function Export-ReportGui {
 function Export-ReportFinestra {
     param([Parameter(Mandatory=$true)][string]$Percorso)
     $s = $script:Sync
+    # Una copia: un lavoro in corso puo' aggiungere righe mentre si scrive.
     $script:TB_REPBUF = New-Object System.Collections.ArrayList(,$s.Report.ToArray())
     $script:TB_EXIT   = [int]$s.Esito
     $script:TB_REPORT = $Percorso
-    try { Export-Report } finally { $script:TB_REPORT = '' }
+    try { return (Export-Report) } finally { $script:TB_REPORT = '' }
 }
 
 # ------------------------------------------------------------
@@ -1912,9 +1902,7 @@ function Invoke-EsecuzioneGui {
     $simula = [bool]$s.ChkSimula.IsChecked
 
     if (-not $simula) {
-        $rischiosi = @($scelti | Where-Object {
-            $_.Livello -ne 'Sicuro' -or ($_.ContainsKey('Sconsigliato') -and $_.Sconsigliato)
-        })
+        $rischiosi = @($scelti | Where-Object { $_.Livello -ne 'Sicuro' })
         if ($rischiosi.Count -gt 0) {
             $rip = [bool]$s.ChkRipristino.IsChecked
             $tasti = @(@{ Testo = 'Annulla'; Valore = 'no' })

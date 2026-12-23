@@ -5,7 +5,7 @@
 #   Formato del registro, come nella versione macOS:
 #     id|nome|categoria|livello|stima_sec|root|riavvio|descrizione
 #
-#   livello: sicuro | avanzato | riavvio | sconsigliato
+#   livello: sicuro | avanzato | riavvio
 #
 #   Differenza importante rispetto al vecchio Ubuntu.sh: qui
 #   NIENTE viene eseguito senza conferma. Il vecchio script
@@ -17,9 +17,9 @@ task_registry() {
 cat <<'FINE'
 clean_apt_cache|Cache del gestore pacchetti|Pulizia|sicuro|20|1|0|Rimuove gli archivi scaricati e gia' installati. Verranno riscaricati solo se servisse reinstallare qualcosa.
 clean_journal|Riduci il registro di sistema|Pulizia|sicuro|20|1|0|Mantiene gli ultimi 14 giorni di journal ed elimina il resto. Il registro corrente non viene toccato.
-clean_cache_user|Cache utente|Pulizia|sicuro|40|0|0|Svuota ~/.cache. Contiene dati rigenerabili di browser, editor e strumenti vari.
 clean_thumbnails|Miniature|Pulizia|sicuro|15|0|0|Svuota la cache delle anteprime dei file. Si rigenera aprendo le cartelle.
 clean_trash|Cestino|Pulizia|sicuro|15|0|0|Svuota il cestino del tuo utente.
+clean_cache_user|Cache utente (in blocco)|Pulizia|avanzato|40|0|0|Svuota tutta la cartella ~/.cache. I dati si rigenerano, ma i programmi vanno chiusi prima: alcuni tengono li' anche stato di lavoro.
 clean_apt_autoremove|Pacchetti non piu' necessari|Pulizia|avanzato|60|1|0|Rimuove le dipendenze rimaste orfane. Puo' includere kernel vecchi: l'elenco viene mostrato prima di procedere.
 clean_snap_old|Revisioni snap superate|Pulizia|avanzato|90|1|0|Snap conserva le versioni precedenti di ogni pacchetto: spesso vale diversi GB. Le versioni in uso non vengono toccate.
 clean_kernels|Kernel vecchi|Pulizia|avanzato|90|1|0|Rimuove i kernel inutilizzati mantenendo quello in uso e il piu' recente. Libera /boot, che e' una partizione piccola e si riempie in fretta.
@@ -122,25 +122,15 @@ task_all_ids() {
     for id in $TB_IDS; do printf '%s\n' "$id"; done
 }
 
-task_ids_by_category() {
-    task_reg_load
-    local id v
-    for id in $TB_IDS; do
-        v="TB_F3_${id}"
-        [ "${!v}" = "$1" ] && printf '%s\n' "$id"
-    done
-    return 0
-}
-
 task_set() {
     case "$1" in
-        PuliziaSicura)   echo "clean_apt_cache clean_journal clean_cache_user clean_thumbnails clean_trash" ;;
-        PuliziaAvanzata) echo "clean_apt_autoremove clean_snap_old clean_kernels clean_flatpak clean_devcache" ;;
+        PuliziaSicura)   echo "clean_apt_cache clean_journal clean_thumbnails clean_trash" ;;
+        PuliziaAvanzata) echo "clean_cache_user clean_apt_autoremove clean_snap_old clean_kernels clean_flatpak clean_devcache" ;;
         Rete)            echo "net_flushdns net_renew" ;;
         ReteRiavvio)     echo "net_restart" ;;
         Aggiornamenti)   echo "maint_upgrade maint_dist_upgrade maint_snap_refresh maint_flatpak_update" ;;
         Manutenzione)    echo "maint_fstrim maint_fix_broken maint_pam_lastlog" ;;
-        Consigliata)     echo "clean_apt_cache clean_journal clean_cache_user clean_thumbnails clean_trash net_flushdns" ;;
+        Consigliata)     echo "clean_apt_cache clean_journal clean_thumbnails clean_trash net_flushdns" ;;
         *)               echo "" ;;
     esac
 }
@@ -154,33 +144,7 @@ task_stima_totale() {
     echo "$tot"
 }
 
-task_serve_backup() {
-    local id
-    for id in $1; do
-        task_campo "$id" 4
-        case "$TB_CAMPO" in
-            riavvio) echo "si|stai per modificare la configurazione di sistema"; return ;;
-        esac
-    done
-    for id in $1; do
-        task_campo "$id" 4
-        if [ "$TB_CAMPO" = "avanzato" ]; then
-            echo "si|alcune operazioni rimuovono pacchetti o modificano la configurazione"; return
-        fi
-    done
-    echo "no|le operazioni scelte rimuovono solo file rigenerabili"
-}
-
-# Comodita': segnala e salta cio' che in WSL non ha senso.
-salta_in_wsl() {
-    if [ "$TB_WSL" -eq 1 ]; then
-        ctx_note "$1"
-        return 0
-    fi
-    return 1
-}
-
-# Come sopra, ma per tutto cio' che appartiene all'host: vale in
+# Segnala e salta cio' che appartiene all'host: vale in
 # WSL e dentro un container allo stesso modo. Il messaggio viene
 # completato con l'ambiente rilevato, cosi' chi legge il log sa
 # quale dei due era.

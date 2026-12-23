@@ -2,8 +2,8 @@
 # ============================================================
 #   SYSTEM TOOLBOX - interfaccia grafica (zenity)
 #
-#   E' la fase C della versione Linux, sullo stesso modello di
-#   quella Windows: l'interfaccia cambia, il motore no.
+#   Stesso modello della versione Windows: cambia l'interfaccia,
+#   il motore no.
 #
 #   Qui non c'e' UNA riga di logica di manutenzione. Le
 #   operazioni, il registro, la simulazione, il calcolo dei byte
@@ -39,6 +39,10 @@ done
 
 cfg_load "$TB_DIR/toolbox.conf"
 
+# Se le finestre non si possono aprire si passa al menu testuale con
+# gli stessi parametri, che li' hanno lo stesso significato.
+TB_PARAMETRI=("$@")
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) TB_DRYRUN=1 ;;
@@ -70,7 +74,7 @@ if [ -n "$manca_grafica" ]; then
     echo "  Interfaccia grafica non disponibile: $manca_grafica."
     echo "  Passo al menu testuale."
     echo ""
-    exec "$TB_DIR/toolbox.sh" ${TB_DRYRUN:+--dry-run}
+    exec "$TB_DIR/toolbox.sh" "${TB_PARAMETRI[@]}"
 fi
 
 # Il logo su ogni finestra. Definita solo DOPO aver verificato che
@@ -99,7 +103,7 @@ log_write "System Toolbox $TB_VERSIONE (grafica) avviato - utente $TB_USER - dry
 # all'utente. Senza, si torna al menu testuale.
 TB_TMP=$(mktemp -d "${TMPDIR:-/tmp}/toolbox_gui.XXXXXXXX" 2>/dev/null) || {
     echo "  Impossibile creare la cartella temporanea: passo al menu testuale."
-    exec "$TB_DIR/toolbox.sh" ${TB_DRYRUN:+--dry-run}
+    exec "$TB_DIR/toolbox.sh" "${TB_PARAMETRI[@]}"
 }
 
 gui_chiudi() {

@@ -121,7 +121,7 @@ log_write "System Toolbox $TB_VERSIONE avviato - utente $TB_USER - dryrun=$TB_DR
 
 # Alla chiusura: report, JSON e pulizia della cache di prefetch.
 tb_chiudi() {
-    report_write
+    report_chiudi
     json_write
     prefetch_cleanup
     tb_cleanup
@@ -600,7 +600,6 @@ if [ "$AUTO" -eq 1 ]; then
         echo ""
         ui_title "Esecuzione automatica terminata"
         ui_dim "Log: $TB_LOG"
-        [ -n "$TB_REPORT" ] && ui_dim "Report: $TB_REPORT"
     fi
     exit "$TB_EXIT"
 fi
@@ -675,7 +674,6 @@ while true; do
            log_write "Modalita simulazione: $TB_DRYRUN" "INFO" ;;
         0) log_write "Sessione terminata" "INFO"
            echo ""; ui_dim "Log salvato in: $TB_LOG"
-           [ -n "$TB_REPORT" ] && ui_dim "Report: $TB_REPORT"
            echo ""
            exit "$TB_EXIT" ;;
         *) echo ""; ui_warn "Scelta non riconosciuta."; sleep 1 ;;

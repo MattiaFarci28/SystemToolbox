@@ -62,7 +62,7 @@ for id in $(task_all_ids); do
     [ "$(task_registry | grep -c "^$id|")" -eq 1 ] || { ko "id duplicato: $id"; ERR=1; }
     [ "$(task_registry | grep "^$id|" | awk -F'|' '{print NF}')" -eq 8 ] || { ko "campi errati: $id"; ERR=1; }
     type "task_$id" >/dev/null 2>&1 || { ko "funzione mancante: task_$id"; ERR=1; }
-    case "$(task_field "$id" 4)" in sicuro|avanzato|riavvio|sconsigliato) ;; *) ko "livello ignoto: $id"; ERR=1 ;; esac
+    case "$(task_field "$id" 4)" in sicuro|avanzato|riavvio) ;; *) ko "livello ignoto: $id"; ERR=1 ;; esac
     case "$(task_field "$id" 5)" in ''|*[!0-9]*) ko "stima non numerica: $id"; ERR=1 ;; esac
 done
 [ "$ERR" -eq 0 ] && ok "struttura del registro integra"
@@ -70,7 +70,7 @@ done
 # funzioni definite ma non registrate
 ORF=0
 for f in $(declare -F | awk '{print $3}' | grep '^task_' \
-           | grep -vE '^task_(field|campo|exists|all_ids|ids_by_category|set|registry|stima_totale|serve_backup|reg_load)$'); do
+           | grep -vE '^task_(field|campo|exists|all_ids|set|registry|stima_totale|reg_load)$'); do
     task_exists "${f#task_}" || { ko "funzione orfana: $f"; ORF=1; }
 done
 [ "$ORF" -eq 0 ] && ok "nessuna funzione orfana"
@@ -83,6 +83,11 @@ for s in Consigliata PuliziaSicura PuliziaAvanzata Rete ReteReset ReteRiavvio Ag
     done
 done
 [ "$SET_ERR" -eq 0 ] && ok "insiemi predefiniti coerenti"
+FUORI=""
+for id in $(task_set PuliziaSicura) $(task_set Consigliata); do
+    [ "$(task_field "$id" 4)" = sicuro ] || FUORI="$FUORI $id"
+done
+check "pulizia sicura e consigliata: solo voci sicure" "$FUORI" ""
 
 # Ogni operazione termina con un "return" esplicito. Senza, l'esito
 # dipende dall'ultima riga: con "[ -d cartella ] && pulisci" una
@@ -233,7 +238,11 @@ report_write
 grep -q 'da pipe due' "$TB_REPORT" && ok "report: righe scritte in una sotto-shell presenti" || ko "report: righe di una sotto-shell perse"
 grep -q '<div class="pre">processo di prova' "$TB_REPORT" && ok "report: tabelle a larghezza fissa" || ko "report: tabelle mancanti"
 rm -rf "$TB_CACHE"; TB_CACHE=""
-rm -f "$TB_REPORT"; TB_REPORT=""
+check "report salvato: lo dice, e non su stdout" "$(report_chiudi 2>/dev/null)$(report_chiudi 2>&1 | grep -c 'Report: ')" "1"
+rm -f "$TB_REPORT"
+TB_REPORT="/tmp/tb_assente_$$/r.html"
+check "report non scrivibile: lo dice" "$(report_chiudi 2>&1 | grep -c 'Report non salvato')" "1"
+TB_REPORT=""
 
 TB_JSON=1; TB_JSON_OPS=""; TB_JSON_AVVISI=""
 json_op_add "prova_id" "Nome con \"virgolette\"" "OK" 1024 2 0
@@ -844,6 +853,18 @@ fi
 grep -q 'exec "$TB_DIR/toolbox.sh"' toolbox-gui.sh \
     && ok "senza zenity ripiega sul menu testuale" \
     || ko "nessun ripiego senza zenity"
+# Il ripiego vero, con un toolbox.sh finto che ripete cio' che riceve:
+# la simulazione non deve accendersi da sola, ne' perdersi.
+FIN="/tmp/tb_ripiego $$"; mkdir -p "$FIN"; cp -r lib toolbox-gui.sh "$FIN/"
+printf '#!/bin/bash\necho "ricevuti:[$*]"\n' > "$FIN/toolbox.sh"; chmod +x "$FIN/toolbox.sh"
+check "ripiego: nessun parametro inventato" "$(env -u DISPLAY -u WAYLAND_DISPLAY bash "$FIN/toolbox-gui.sh" | grep ricevuti)" "ricevuti:[]"
+check "ripiego: la simulazione resta" "$(env -u DISPLAY -u WAYLAND_DISPLAY bash "$FIN/toolbox-gui.sh" --dry-run | grep ricevuti)" "ricevuti:[--dry-run]"
+# Senza virgolette un percorso con uno spazio, come "Linux Ubuntu",
+# rende la voce di menu non valida.
+cp installa-scorciatoie.sh "$FIN/"; mkdir -p "$FIN/casa"
+HOME="$FIN/casa" SUDO_USER="${SUDO_USER:-prova}" bash "$FIN/installa-scorciatoie.sh" >/dev/null 2>&1
+check "menu: percorsi fra virgolette" "$(grep -c "^Exec=\"$FIN/toolbox" "$FIN/casa/.local/share/applications/system-toolbox.desktop")" "3"
+rm -rf "$FIN"
 # La voce di menu deve aprire un terminale: il tool e'
 # interattivo e chiede la password.
 grep -q 'Terminal=true' installa-scorciatoie.sh \

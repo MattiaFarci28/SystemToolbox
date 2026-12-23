@@ -51,7 +51,7 @@ if (Test-Admin) { Ok 'privilegi di amministratore' } else { Ko 'privilegi di amm
 $operazioni = @(
     'clean_temp_user','clean_temp_system','clean_temp_allusers','clean_trash','clean_wer',
     'clean_crashdump','clean_deliveryopt','clean_fontcache','clean_browsercache','clean_thumbcache',
-    'clean_wucache','clean_appcache','clean_devcache','clean_windowsold','clean_prefetch',
+    'clean_wucache','clean_appcache','clean_devcache','clean_windowsold',
     'clean_componentstore','net_flushdns','net_arpcache','net_registerdns','maint_retrim','maint_sfc'
 )
 
@@ -81,7 +81,7 @@ $report = Join-Path $env:TEMP 'tb_reale_report.html'
 $script:TB_REPORT = $report
 $eccezione = $null
 try { Show-Analisi 6>$null | Out-Null } catch { $eccezione = $_.Exception.Message }
-Export-Report
+$null = Export-Report
 $script:TB_REPORT = ''
 if ($eccezione) { Ko ('analisi completa: eccezione - ' + $eccezione) } else { Ok 'analisi completa senza eccezioni' }
 $n = 0
