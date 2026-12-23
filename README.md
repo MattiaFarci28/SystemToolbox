@@ -82,7 +82,7 @@ Copialo togliendo `.esempio` e modifica le soglie. Il file viene solo letto, mai
 | Linguaggio | PowerShell 5.1 | bash 3.2 | bash 4+ |
 | Interfaccia | finestra grafica + menu testuale | menu testuale + app per il Dock | menu testuale + finestre zenity |
 | Operazioni | 28 | 22 | 21 |
-| Controlli di collaudo | 242 | 168 | 185 |
+| Controlli di collaudo | 244 | 168 | 185 |
 
 ## Cosa non fa
 

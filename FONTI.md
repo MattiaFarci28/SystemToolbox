@@ -102,7 +102,7 @@ l'unica fonte ufficiale è il manuale presente sul Mac (`man nome-comando`).
 | `netsh int ip reset` | reset di TCP/IP, con file di registro | ✎ | [Reset TCP/IP by using the NetShell utility](https://learn.microsoft.com/troubleshoot/windows-server/networking/reset-tcp-ip-net-shell) |
 | `netsh interface ipv4 delete arpcache` / `ipv6 reset` | cache ARP, reset IPv6 | ✎ | [netsh interface](https://learn.microsoft.com/windows-server/administration/windows-commands/netsh-interface) |
 | `winget upgrade` | aggiornamento delle applicazioni | ✓ | [winget upgrade](https://learn.microsoft.com/windows/package-manager/winget/upgrade) |
-| codici di uscita di winget | per esempio `0x8A15002B` | ✎ | [WinGet HRESULT codes](https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md) |
+| codici di uscita di winget | `0x8A15002B`, `0x8A15007D` | ✎ | [WinGet HRESULT codes](https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md) |
 | Windows Update Agent (`IUpdateSearcher`) | aggiornamenti di Windows | ✓ | [IUpdateSearcher::Search](https://learn.microsoft.com/windows/win32/api/wuapi/nf-wuapi-iupdatesearcher-search), [OperationResultCode](https://learn.microsoft.com/windows/win32/api/wuapi/ne-wuapi-operationresultcode) |
 | chiavi `StartupApproved` | programmi all'avvio: solo lettura dello stato attivo/spento | ⚠ | è il formato che scrive Gestione attività, ma Microsoft non lo documenta. Per questo non si scrive mai |
 | `ms-settings:startupapps` | accendere e spegnere i programmi all'avvio | ✎ | [Launch Windows Settings](https://learn.microsoft.com/windows/apps/develop/launch/launch-settings) |

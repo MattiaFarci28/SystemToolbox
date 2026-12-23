@@ -1032,9 +1032,14 @@ $script:TaskRegistry = @(
                 # APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE, "No applicable
                 # update found". winget elenca una versione piu' nuova ma non
                 # ha un aggiornamento che possa applicare a questa
-                # installazione. Non e' un guasto: si salta e si dice come fare.
-                $ctx.Skipped++
+                # installazione. Non e' un guasto: si dice come fare.
                 $ctx.Note(('{0}: winget non ha un aggiornamento applicabile a questa installazione: si aggiorna dal programma stesso o dal sito del produttore' -f $p.Nome))
+            }
+            elseif ($hex -eq '0x8A15007D') {
+                # APPINSTALLER_CLI_ERROR_ADMIN_CONTEXT_ACTION_PROHIBITED:
+                # installata per il solo utente, winget la rifiuta da
+                # amministratore, e questo strumento lo e' sempre.
+                $ctx.Fail(('{0}: e'' installata solo per il tuo utente e winget non la aggiorna da amministratore. Apri il Terminale normalmente e scrivi: winget upgrade --id {1} --exact' -f $p.Nome, $p.Id))
             }
             else { $ctx.Fail(('{0}: winget ha restituito il codice {1}' -f $p.Nome, $hex)) }
         }

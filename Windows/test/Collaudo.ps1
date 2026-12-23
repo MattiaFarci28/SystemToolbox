@@ -444,6 +444,15 @@ Check 'nome troncato con i puntini' $t[2].Id 'Esempio.Lungo'
 Check 'testo vuoto' @(ConvertFrom-WingetTabella -Testo '').Count 0
 Check 'codice di winget in esadecimale' (Format-CodiceUscita -1978335189) '0x8A15002B'
 Check 'codice positivo invariato' (Format-CodiceUscita 1) '0x00000001'
+# L'operazione intera, con un winget finto che risponde come quello vero.
+$veri = @{ N = ${function:Invoke-Native}; L = ${function:Invoke-LongNative} }
+function Get-Command { [pscustomobject]@{ Source = 'winget.exe' } }
+function Invoke-Native { param($File, $Arguments, $TimeoutSec, [switch]$Utf8) [pscustomobject]@{ Avviato = $true; Output = $es } }
+function Invoke-LongNative { param($File, $Arguments, $TimeoutSec) [pscustomobject]@{ TimedOut = $false; ExitCode = $(switch ($Arguments[2]) { 'Mozilla.Firefox' { -1978335107 } '7zip.7zip' { -1978335189 } default { 0 } }) } }
+$c = New-TaskContext
+try { & (Get-Task -Id 'upd_winget').Azione $c } finally { Remove-Item Function:\Get-Command; ${function:Invoke-Native} = $veri.N; ${function:Invoke-LongNative} = $veri.L }
+Check 'winget: una aggiornata, nessuna detta in uso' ('{0}|{1}|{2}' -f $c.Items, $c.Skipped, $c.Errors.Count) '1|0|1'
+Check 'winget: app del solo utente, dice il comando da usare' ([string]$c.Errors[0] -match 'winget upgrade --id Mozilla\.Firefox --exact$') $true
 
 # ------------------------------------------------------------
 Titolo 'Aggiornamenti nel registro delle operazioni'
