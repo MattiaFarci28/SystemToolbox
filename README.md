@@ -20,6 +20,11 @@ Non corregge niente da solo: ogni intervento lo decide l'utente.
 
 ## Avvio rapido
 
+Scarica l'ultima versione ed estrai lo zip:
+[Windows](https://github.com/MattiaFarci28/SystemToolbox/releases/latest/download/SystemToolbox-Windows.zip) ·
+[macOS](https://github.com/MattiaFarci28/SystemToolbox/releases/latest/download/SystemToolbox-macOS.zip) ·
+[Linux](https://github.com/MattiaFarci28/SystemToolbox/releases/latest/download/SystemToolbox-Linux.zip)
+
 Alla prima esecuzione usa la **simulazione**: fa tutto il giro senza modificare nulla.
 
 | Sistema | Come si avvia |
