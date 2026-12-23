@@ -1536,8 +1536,9 @@ function Set-MonitorGui {
     $s.Monitor = $Acceso
     if ($Acceso) {
         $s.MonScelta = $false; $s.MonPeriodo = ''; $s.MonPausa = $false; $s.MonAperti.Clear()
-        New-CentroMonitor
+        # Prima lo stato del registratore, poi la pagina che lo mostra.
         Start-MonitorGui
+        New-CentroMonitor
     }
     Update-StatoGui
     # Le letture c'erano gia': si vedono subito, senza aspettare la prossima.

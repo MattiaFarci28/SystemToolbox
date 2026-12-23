@@ -912,7 +912,11 @@ try {
     $scade = (Get-Date).AddSeconds(60)
     while ($s.MonStoria.Count -lt 1 -and -not $s.MonErrore -and (Get-Date) -lt $scade) { Start-Sleep -Milliseconds 100; Update-OutputGui }
     Check 'monitor: raccoglie anche a schermata chiusa' ('{0}|{1}|{2}' -f ($s.MonStoria.Count -ge 1), $s.Monitor, $s.MonErrore) 'True|False|'
+    $vera = ${function:Get-Registratore}
+    function Get-Registratore { param($Radice) @{ Acceso = $false; Spostato = $false; Admin = $true } }
     Invoke-AzioneGui 'monitor'
+    ${function:Get-Registratore} = $vera
+    Check 'monitor: da amministratore il registratore si puo'' accendere subito' $s.MonPezzi.FindName('G_reg').IsEnabled $true
     Check 'monitor: la storia c''e'' gia'' quando si apre' ($s.MonPezzi.FindName('V_titolo').Text -notmatch 'Lettura') $true
     Check 'monitor: parte dal conto dall''accensione' ($s.MonPezzi.FindName('P_acceso').IsChecked -or -not (Get-GiudizioMonitor -Storia $s.MonStoria).Bene) $true
     Invoke-AzioneGui 'periodo:adesso'
