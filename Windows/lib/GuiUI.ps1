@@ -1541,8 +1541,12 @@ function Set-MonitorGui {
         New-CentroMonitor
     }
     Update-StatoGui
+    if (-not $Acceso) { return }
     # Le letture c'erano gia': si vedono subito, senza aspettare la prossima.
-    if ($Acceso) { Update-CentroMonitor; Update-LatoMonitor }
+    # Quelle vecchie no: sembrerebbero di adesso.
+    $n = $s.MonStoria.Count
+    if ($n -and ((Get-Date) - $s.MonStoria[$n - 1].Ora).TotalSeconds -lt 60) { Update-CentroMonitor; Update-LatoMonitor }
+    else { $s.MonLato.Content = $null; $s.MonLatoXaml = '' }
 }
 
 # ============================================================

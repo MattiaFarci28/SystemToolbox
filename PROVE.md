@@ -37,6 +37,7 @@ Apri `Windows\Toolbox.bat` con doppio clic.
 | W14 | Stacca l'alimentatore con il monitor aperto (solo portatili) | la batteria passa a "in uso" e dopo poco compare quanto dura | |
 | W15 | Stringi la finestra al minimo, poi trascina il divisorio | niente testi tagliati o fuori dal bordo | |
 | W16 | Da amministratore: **Monitor risorse** → accendi **Registra da quando entri in Windows**. Esci da Windows e rientra, aspetta qualche minuto, poi apri il programma | nessuna finestra all'accesso; il grafico è intitolato "Dalle" con l'ora d'ingresso e parte da lì; spegnendolo l'attività sparisce da Utilità di pianificazione | |
+| W17 | Lascia aperto **Monitor risorse**, metti il PC in sospensione per qualche minuto e risveglialo | entro un minuto carica, alimentatore e grafici tornano uguali a quelli di Windows | |
 
 ---
 

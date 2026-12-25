@@ -153,7 +153,9 @@ if (-not $Auto -and -not $Console) {
         try {
             Start-Gui -Radice $Radice -LogPath $LogPath -DryRun:$DryRun
             Write-Log 'Sessione grafica terminata' 'INFO'
-            exit 0
+            # Non "exit": aspetterebbe una lettura del monitor rimasta
+            # bloccata, e il programma resterebbe acceso senza finestra.
+            [Environment]::Exit(0)
         } catch {
             # Se la finestra non si apre, la console e' stata magari gia'
             # nascosta: va rimessa in primo piano per mostrare l'errore.

@@ -942,6 +942,18 @@ try {
     $vt.Text = 'corto';         Lock-AltezzeMonitor -Elementi $v -Vista 'a' -Chiave 'Prova' -Radice $s.MonPezzi; $ferma = $v.V.ActualHeight
     Lock-AltezzeMonitor -Elementi $v -Vista 'b' -Chiave 'Prova' -Radice $s.MonPezzi
     Check 'monitor: la pagina non salta, si riadatta cambiando vista' ('{0}|{1}' -f ($alta -gt 60 -and $ferma -eq $alta), ($v.V.ActualHeight -lt $alta)) 'True|True'
+    # Dopo lo standby una lettura puo' restare bloccata senza errori:
+    # il lettore che non da' segni di vita va sostituito.
+    $bloccato = $s.MonLavoro; $s.MonVivo = [DateTime]::UtcNow.AddMinutes(-5)
+    Update-MonitorGui
+    Check 'monitor: un lettore bloccato viene sostituito' ($s.MonLavoro -and -not [object]::ReferenceEquals($bloccato, $s.MonLavoro)) $true
+    $da = Get-Date; $scade = $da.AddSeconds(60)
+    while (($s.MonStoria[$s.MonStoria.Count - 1].Ora -le $da -or -not $bloccato.Handle.IsCompleted) -and (Get-Date) -lt $scade) { Start-Sleep -Milliseconds 100; Update-OutputGui }
+    Check 'monitor: le letture riprendono e il vecchio lettore finisce' ('{0}|{1}' -f ($s.MonStoria[$s.MonStoria.Count - 1].Ora -gt $da), $bloccato.Handle.IsCompleted) 'True|True'
+    Invoke-AzioneGui 'monitor'
+    $s.MonStoria[$s.MonStoria.Count - 1].Ora = (Get-Date).AddHours(-2)
+    Invoke-AzioneGui 'monitor'
+    Check 'monitor: una lettura vecchia non passa per attuale' ('{0}|{1}' -f ($s.MonPezzi.FindName('V_titolo').Text -match 'Lettura'), ($null -eq $s.MonLato.Content)) 'True|True'
     Invoke-AzioneGui 'monitor'
     Check 'monitor: chiudendo la schermata continua' ('{0}|{1}' -f ($null -ne $s.MonLavoro), $s.MonFerma) 'True|False'
     Stop-MonitorGui

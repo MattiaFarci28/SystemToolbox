@@ -33,8 +33,10 @@ $script:TotaliMonitor = @{ Cpu = 'CpuTot'; Disco = 'DiscoTot'; Gpu = 'GpuTot' }
 $script:CodiceMonitor = @'
 try {
     . (Join-Path $radice 'lib\Monitor.ps1')
+    $giro = $sync.MonGiro
     $stato = New-StatoMonitor
-    while (-not $sync.MonFerma) {
+    while (-not $sync.MonFerma -and $sync.MonGiro -eq $giro) {
+        $sync.MonVivo = [DateTime]::UtcNow
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $guardato = [bool]$sync.Monitor
         if (-not ($guardato -and $sync.MonPausa)) {
@@ -49,15 +51,15 @@ try {
                 }
             }
             $c.Descrizioni = $stato.Descrizioni.Clone()
-            if ($null -ne $c.Cpu) { $sync.MonCoda.Enqueue($c) }
+            if ($null -ne $c.Cpu -and $sync.MonGiro -eq $giro) { $sync.MonCoda.Enqueue($c) }
         }
         $attesa = [math]::Max(2000 - $sw.ElapsedMilliseconds, $sw.ElapsedMilliseconds)
         if ($stato.Giro -eq 1) { $attesa = 900 } elseif (-not $guardato) { $attesa = 15000 }
         $fino = [DateTime]::UtcNow.AddMilliseconds($attesa)
-        while ([DateTime]::UtcNow -lt $fino -and -not $sync.MonFerma -and $guardato -eq [bool]$sync.Monitor) { Start-Sleep -Milliseconds 100 }
+        while ([DateTime]::UtcNow -lt $fino -and -not $sync.MonFerma -and $sync.MonGiro -eq $giro -and $guardato -eq [bool]$sync.Monitor) { Start-Sleep -Milliseconds 100 }
     }
 } catch {
-    $sync.MonErrore = $_.Exception.Message
+    if ($sync.MonGiro -eq $giro) { $sync.MonErrore = $_.Exception.Message }
 } finally {
     if ($stato -and $stato.Sessione) { Remove-CimSession $stato.Sessione -ErrorAction SilentlyContinue }
 }
@@ -96,7 +98,10 @@ function Close-RunspaceGui {
 function Start-MonitorGui {
     $s = $script:Sync
     $s.MonFerma = $false; $s.MonErrore = ''
-    if (-not $s.MonLavoro) { $s.MonLavoro = Start-RunspaceGui $script:CodiceMonitor }
+    if (-not $s.MonLavoro) {
+        $s.MonGiro = [int]$s.MonGiro + 1; $s.MonVivo = [DateTime]::UtcNow
+        $s.MonLavoro = Start-RunspaceGui $script:CodiceMonitor
+    }
     # Lo stato del sistema costa di piu': si legge solo se si guarda.
     if (-not $s.Monitor) { return }
     $s.Registratore = Get-Registratore -Radice $s.Radice
@@ -118,6 +123,15 @@ function Update-MonitorGui {
     if ($s.MonLavoro -and $s.MonLavoro.Handle.IsCompleted) {
         Close-RunspaceGui $s.MonLavoro; $s.MonLavoro = $null
         if ($s.Monitor -and $s.MonErrore) { Show-ErroreMonitor }
+    }
+    # Dopo lo standby una lettura puo' restare bloccata per sempre, senza
+    # errori: il lettore si abbandona e se ne avvia un altro. BeginStop non
+    # aspetta; se un giorno si sblocca, vede che il giro e' cambiato ed esce.
+    if ($s.MonLavoro -and -not $s.MonFerma -and ([DateTime]::UtcNow - $s.MonVivo).TotalSeconds -gt 60) {
+        Write-Log 'Monitor: nessuna lettura da oltre un minuto, riparto' 'INFO'
+        try { [void]$s.MonLavoro.Ps.BeginStop($null, $null) } catch { }
+        $s.MonLavoro = $null
+        Start-MonitorGui
     }
     $nuove = $false
     while ($s.MonCoda.Count -gt 0) {
